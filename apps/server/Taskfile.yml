@@ -25,13 +25,30 @@ vars:
   # 预留空值：只在非空时追加 -X，避免空串把默认推导覆盖掉。
   ENV_PREFIX:
     sh: printf '%s' "${ENV_PREFIX:-}"
-  # 版本号正本是仓库根目录的 VERSION.txt，构建期注入：
-  # 产物因此能在任何目录用 -version 自证。命令行 task build APP_VERSION=1.2.3 可覆盖。
+  # 版本号以 git tag 为准，构建期注入，产物因此能在任何目录用 -version 自证。
+  # 优先级（从高到低）：
+  #   1. APP_VERSION=1.2.3（命令行/环境变量显式覆盖）
+  #   2. git describe --tags --dirty：有 tag 时得到 v1.2.0 / v1.2.0-3-gabc1234 / 带 -dirty。
+  #      这是首选来源：tag 之后的每一次提交、每一处未提交改动都会如实反映在版本号上，
+  #      不会像读固定文本那样把「开发中的代码」谎报成发布版。
+  #   3. 仓库根的 VERSION.txt：无 .git（单独拷出去构建、打镜像的上下文）时 `git describe`
+  #      会失败，退到这份快照；release 脚本写它时同时打 tag，两者在发布点是同一个提交。
+  #   4. 都没有：dev，让产物自证「不是发布产物」。
+  # 缺失即降级：任何一步拿不到都不让 build 失败。
   #
   # 刻意不叫 VERSION：任务级变量会向上传给调用它的父 Taskfile，
   # 而根目录的 release 任务要用 VERSION 接收用户输入的版本号，同名会被覆盖。
   APP_VERSION:
-    sh: tr -d '[:space:]' < ../../VERSION.txt 2>/dev/null || echo dev
+    sh: |
+      if [ -n "${APP_VERSION:-}" ]; then
+        printf '%s' "$APP_VERSION"
+      elif v="$(git describe --tags --dirty 2>/dev/null)"; then
+        printf '%s' "$v"
+      elif v="$(tr -d '[:space:]' < ../../VERSION.txt 2>/dev/null)" && [ -n "$v" ]; then
+        printf '%s' "$v"
+      else
+        echo dev
+      fi
   COMMIT:
     sh: git rev-parse --short HEAD 2>/dev/null || echo none
   BUILD_DATE:
@@ -82,7 +99,7 @@ tasks:
         silent: true
 
   build:
-    desc: 编译到 bin/（版本号取根目录 VERSION.txt，可用 APP_VERSION=1.2.3 覆盖；ENV_PREFIX 指定环境变量前缀）
+    desc: 编译到 bin/（版本号取 git tag，可用 APP_VERSION=1.2.3 覆盖；ENV_PREFIX 指定环境变量前缀）
     cmds:
       - mkdir -p {{.BIN_DIR}}
       # 前缀非空才注入 -X：空串注入会把「按 app.name 推导」的默认行为覆盖成空。
