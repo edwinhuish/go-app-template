@@ -94,7 +94,7 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 │   │   │   ├── repository/       数据访问（接口 + gorm 实现）
 │   │   │   ├── server/           Fuego 引擎、路由表、middleware、OpenAPI 生成
 │   │   │   └── service/          业务规则、事务、模型↔契约互转
-│   │   ├── deployments/          本端开发环境用的容器（PostgreSQL / MySQL / Redis）
+│   │   ├── docker-compose.dev.yml 本端开发环境容器（PostgreSQL / MySQL / Redis）
 │   │   ├── .air.toml             热重载配置
 │   │   ├── Dockerfile            多阶段构建
 │   │   └── Taskfile.yml          后端任务

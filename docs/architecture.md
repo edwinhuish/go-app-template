@@ -10,7 +10,7 @@
 ├── apps/
 │   ├── server/            Go 服务（Fuego + gorm）
 │   │   ├── AGENTS.md      后端规范正本
-│   │   └── deployments/   本端开发环境用的容器（docker compose）
+│   │   └── docker-compose.dev.yml  本端开发环境容器（dev --db=pg/mysql 拉起）
 │   └── web/               React 管理端（Vite + TS + antd）
 │       └── AGENTS.md      前端规范正本
 ├── docs/
