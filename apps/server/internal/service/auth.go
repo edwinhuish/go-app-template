@@ -13,11 +13,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/dto"
 	"example.com/app/internal/infra/cache"
 	"example.com/app/internal/pkg/errs"
 	"example.com/app/internal/repository"
-	"example.com/app/internal/server/ctxs"
 )
 
 const (

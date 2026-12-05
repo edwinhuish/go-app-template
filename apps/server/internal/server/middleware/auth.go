@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/pkg/errs"
 	"example.com/app/internal/pkg/response"
-	"example.com/app/internal/server/ctxs"
 	"example.com/app/internal/service"
 )
 

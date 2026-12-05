@@ -86,6 +86,7 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 │   │   ├── internal/
 │   │   │   ├── bootstrap/        依赖装配、种子数据
 │   │   │   ├── config/           配置加载（viper 多模块 yaml + godotenv，环境变量默认无前缀，前缀仅作用于真实环境变量）
+│   │   │   ├── ctxs/             请求级上下文（request_id + 登录身份 + RequestInfo，中立包，不属于任何分层）
 │   │   │   ├── dto/              请求/响应契约（不依赖 model）
 │   │   │   ├── handler/          HTTP 适配层
 │   │   │   ├── infra/            database / cache / logger

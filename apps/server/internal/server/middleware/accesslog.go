@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/app/internal/server/ctxs"
+	"example.com/app/internal/ctxs"
 )
 
 // statusWriter 记录响应状态码，供访问日志使用。

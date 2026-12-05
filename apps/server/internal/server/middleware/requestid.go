@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"net/http"
 
-	"example.com/app/internal/server/ctxs"
+	"example.com/app/internal/ctxs"
 )
 
 // HeaderRequestID 是请求 ID 的响应头（同时接受上游传进来的同名请求头）。

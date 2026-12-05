@@ -4,8 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/pkg/response"
-	"example.com/app/internal/server/ctxs"
 )
 
 // 本文件是 Fuego 的错误输出钩子（成功响应那条在 envelope.go）。

@@ -4,12 +4,12 @@ import (
 	"context"
 	"log/slog"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/dto"
 	"example.com/app/internal/model"
 	"example.com/app/internal/pkg/errs"
 	"example.com/app/internal/pkg/role"
 	"example.com/app/internal/repository"
-	"example.com/app/internal/server/ctxs"
 )
 
 // NoteService 是示例实体的业务接口。

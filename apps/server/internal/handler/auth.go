@@ -3,9 +3,9 @@ package handler
 import (
 	"github.com/go-fuego/fuego"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/dto"
 	"example.com/app/internal/pkg/errs"
-	"example.com/app/internal/server/ctxs"
 	"example.com/app/internal/service"
 )
 

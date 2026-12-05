@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"runtime/debug"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/pkg/errs"
 	"example.com/app/internal/pkg/response"
-	"example.com/app/internal/server/ctxs"
 )
 
 // writeTracker 只回答一个问题：响应头有没有写出去过。

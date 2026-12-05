@@ -3,8 +3,8 @@ package middleware
 import (
 	"net/http"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/pkg/response"
-	"example.com/app/internal/server/ctxs"
 )
 
 // BodyLimit 给请求体设一个上限，超了直接 413。

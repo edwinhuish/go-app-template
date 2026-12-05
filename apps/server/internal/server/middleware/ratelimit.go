@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/pkg/errs"
 	"example.com/app/internal/pkg/response"
-	"example.com/app/internal/server/ctxs"
 )
 
 // Limiter 是限流需要的最小能力：按 key 自增并返回当前窗口内的累计次数。

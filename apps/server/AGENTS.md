@@ -143,7 +143,12 @@ OpenAPI 文档由路由注册同一处生成，不手写 yaml、不提交静态�
 handler ──> service ──> repository ──> model
               │             │
               └──> infra    └──> pkg（errs / response / dialect / role，叶子包）
+                 │
+                 └──> ctxs（请求级上下文：request_id + 登录身份，中立包）
 ```
+
+`ctxs` 不属于任何一层：handler、service、middleware 都读它，它自己不 import 上面任何一层
+（也不 import `model`、`service`），否则就成环。
 
 `pkg` 里放的是**被多个层共用、又不属于任何一层**的纯判断与常量。角色就是这种：
 `pkg/role` 定义 `Admin`/`User` 与 `SeesAllData`，service 判数据范围、`ctxs.Principal.IsAdmin`
@@ -156,12 +161,14 @@ handler ──> service ──> repository ──> model
 
 - `dto` 不 import `model`；互转写在 service 的 `toXxxItem` 里。
 - `service` 不 import HTTP 框架（Fuego / `net/http`）；要当前用户，用 `ctxs.ActorFrom(ctx)`。
-  （`service` 会 import `ctxs`，所以 `ctxs` 里不许出现 `*http.Request` 一类的类型，否则
-  `net/http` 会顺着这条边进到 service 的依赖图里。）
+  `service` 只从 `ctxs` 取身份这一项，自己的代码里不出现任何 HTTP 类型。
+  （`internal/ctxs` 里的 `RequestInfo` 用到了 `*http.Request`——它是「组装失败响应所需信息」
+  的唯一位置，与 `request_id` 存在同一个包；`service` 不调用它，这条 HTTP 依赖不进业务代码。）
 - **`ctxs` 不 import `model`**：身份只带角色字符串，判断走 `pkg/role`。想图省事写
   `p.Role == model.RoleAdmin`，就等于把整个持久化层拖进传输层。
-- **请求级数据只有一家**：`request_id` 与登录身份的 key、类型（`ctxs.Principal`）与读写
-  都在 `internal/server/ctxs`。中间件只负责「算出来 + 放进去」，不定义 key、不提供读取函数。
+- **请求级数据只有一家**：`request_id` 与登录身份的 key、类型（`ctxs.Principal`）、读写，
+  以及失败响应要用的 `RequestInfo` 组装，都在 `internal/ctxs` 同一个包。中间件只负责
+  「算出来 + 放进去」，不定义 key、不提供读取函数。该包是中立层，不 import 任何分层包。
   （`repository/tx.go` 的 `txKey` 是事务句柄，不出本包，不属于这一条。）
 - 身份只存一份（`ctxs.WithActor`），读取一律 `ctxs.ActorFrom`。存两份的后果是同一个请求
   有两个身份来源，忘写一个就表现为「身份凭空消失」，只能运行时才发现。

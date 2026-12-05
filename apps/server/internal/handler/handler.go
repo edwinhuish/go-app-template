@@ -20,9 +20,9 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/gorilla/schema"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/pkg/errs"
 	"example.com/app/internal/pkg/response"
-	"example.com/app/internal/server/ctxs"
 )
 
 // validate 是全包唯一（也是交给 Fuego 的那一个）校验器实例。

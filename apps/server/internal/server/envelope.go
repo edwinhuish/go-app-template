@@ -6,8 +6,8 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 
+	"example.com/app/internal/ctxs"
 	"example.com/app/internal/pkg/response"
-	"example.com/app/internal/server/ctxs"
 )
 
 // 本文件是「handler 只返回业务数据」与「所有成功响应带信封」之间的唯一接缝。
