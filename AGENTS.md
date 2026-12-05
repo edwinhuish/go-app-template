@@ -103,7 +103,7 @@ apps/<端>   ──✗──>  apps 下的其他子项目
 
 | 位置 | 读什么 | 缺失时的行为 | 为什么允许 |
 |---|---|---|---|
-| `apps/server/Taskfile.yml` | `../../VERSION.txt` | 退化 `dev`，构建照常 | 版本号正本是仓库根的 `VERSION.txt`；它只当缺省值，不参与编译逻辑 |
+| `apps/server/Taskfile.yml` | `../../VERSION.txt` | 退化 `dev`，构建照常 | 版本号首选来源是 `git describe --tags --dirty`；`VERSION.txt` 只是无 `.git` 时的兜底快照，缺失即降级，不参与编译逻辑 |
 
 自检（在仓库根执行，CI 的 `docs` job 里也跑这两条，失败即红）：
 

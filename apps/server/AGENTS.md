@@ -14,7 +14,11 @@
   下一个人拿到的是一份错的规范。确实来不及，就在提交说明里写清欠下哪一段、为什么。
 - 不 import 仓库根或 `apps/` 下其他子项目的代码，也不读它们的文件当配置；与外部只通过 HTTP 交互。
 - 不依赖本目录之外的任何文件才能构建：`task install && task build` 单独跑必须成功。
-  唯一的软读取：`Taskfile.yml` 会把仓库根的 `VERSION.txt` 当版本号缺省值读一次，
+  版本号以 git tag 为准（`git describe --tags --dirty`），这是首选来源：有未提交改动会带
+  `-dirty`，tag 之后有提交会带 `-N-g<sha>`，产物不会把开发中的代码谎报成发布版。
+  无 `.git` 时（单独拷出去、打镜像）退到仓库根的 `VERSION.txt` 快照，再不行退化为 `dev`；
+  也可用 `task build APP_VERSION=1.2.3` 显式覆盖。这三处降级都是「缺失即降级」，构建照常。
+  唯一的软读取：`Taskfile.yml` 会把仓库根的 `VERSION.txt` 当版本号兜底读一次，
   读不到就退化为 `dev`（构建照常，只是产物自证 `dev`）。新增类似读取必须遵守同一条：缺失即降级。
 - 外部编排方（仓库根的统一入口）按**任务名**调用本目录的 `Taskfile.yml`，所以这些名字要保持：
   `install`（可带 `-- --ci`）/ `build` / `dev` / `test` / `lint` / `fmt` / `clean`。
@@ -332,7 +336,7 @@ task dev -- --down       # 停掉上面拉起的容器（数据卷保留）
 task fmt                 # gofmt
 task lint                # go vet + staticcheck（后者管「写了没人调用」这类死代码）
 task test                # 单元测试
-task build               # 产物到 bin/app-server，版本号构建期注入
+task build               # 产物到 bin/app-server，版本号取 git tag（见第 0 节）
 ```
 
 首次启动会自动建表并写入 `app.seed_admin_*` 那个账号；`data/` 下是 SQLite 与缓存快照，

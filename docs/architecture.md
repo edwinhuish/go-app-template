@@ -18,7 +18,7 @@
 │   └── contracts/api.md   接口协议与错误码正本（两端共用）
 ├── scripts/               全局入口（task-entry.sh）与发版、发布流水线的脚本
 ├── Taskfile.yml           命令总入口：includes 提供 <子项目>:<命令>，8 个全局命令转调脚本
-└── VERSION.txt            版本号正本
+└── VERSION.txt            版本号快照（构建以 git tag 为准，无 .git 时兜底）
 ```
 
 前后端各自有独立的 `Taskfile.yml`；根目录有两套入口，按**任务名**区分：单端是
