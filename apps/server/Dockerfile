@@ -3,7 +3,7 @@
 # 构建上下文是 apps/server：
 #   docker build -t app-server ./apps/server
 # 基础镜像版本跟随 go.mod 的 go 指令，避免构建时临时下载新版工具链。
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /src
 

@@ -32,7 +32,7 @@ Go 后端 + React 管理端的 monorepo 模板：分层清晰、零依赖即可�
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| Go | ≥ 1.26 | 见 `apps/server/go.mod` |
+| Go | ≥ 1.27 | 见 `apps/server/go.mod` |
 | Node | ≥ 20 | 前端 |
 | pnpm | ≥ 11 | 版本锁在 `apps/web/package.json` 的 `packageManager` |
 | `task` | 任意近期版本 | 安装方式见文末 |
