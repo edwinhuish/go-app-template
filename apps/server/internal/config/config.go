@@ -1,7 +1,10 @@
 // Package config 负责加载与校验应用配置。
 //
-// 优先级：配置文件 < 环境变量。变量前缀取自 app.name（见 envPrefixFor）：
-// 生产环境的密码、连接串一律走环境变量，不进仓库。
+// 优先级（从高到低）：环境变量 > 项目根 .env > configs 目录下的分模块配置文件。
+// 配置文件按模块拆分（app/http/database/cache/jwt/log 各一份），实际加载逻辑见 load.go。
+//
+// 变量前缀默认取自 app.name（见 envPrefixFor），也可在构建期用
+// `-ldflags "-X main.envPrefix=ORDERS"` 指定：生产环境的密码、连接串一律走环境变量，不进仓库。
 //
 // 变量名由字段的 yaml 路径推导，前缀取自配置里的 app.name（大写 + "_"）：
 //
@@ -26,17 +29,11 @@ package config
 import (
 	"fmt"
 	"net/url"
-	"os"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-viper/mapstructure/v2"
-	"github.com/knadh/koanf/parsers/yaml"
-	"github.com/knadh/koanf/providers/rawbytes"
-	"github.com/knadh/koanf/v2"
 
 	"example.com/app/internal/pkg/dialect"
 )
@@ -173,49 +170,10 @@ type Log struct {
 }
 
 // Load 读取配置文件并应用默认值与环境变量覆盖。
-func Load(path string) (*Config, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("读取配置文件 %s: %w", path, err)
-	}
-
-	k := koanf.New(".")
-	if err := k.Load(rawbytes.Provider(raw), yaml.Parser()); err != nil {
-		return nil, fmt.Errorf("解析配置文件 %s: %w", path, err)
-	}
-
-	// 前缀先按文件里的 app.name 定下来，再覆盖其余键：环境变量命名空间跟着项目走，
-	// 同一个配置文件换个 app.name 就是另一套变量。
-	applied, err := applyEnv(k, envPrefixFor(k.String("app.name")))
-	if err != nil {
-		return nil, err
-	}
-
-	var cfg Config
-	if err := k.UnmarshalWithConf("", &cfg, koanf.UnmarshalConf{
-		Tag: "yaml",
-		DecoderConfig: &mapstructure.DecoderConfig{
-			TagName: "yaml",
-			// 环境变量一律是字符串，int/bool/指针都要靠弱类型转换落地。
-			WeaklyTypedInput: true,
-			// 列表要单独处理：弱类型转换会把 "a,b" 整体塞成一个元素。
-			DecodeHook: stringToSlice,
-			Result:     &cfg,
-		},
-	}); err != nil {
-		return nil, fmt.Errorf("解码配置失败（本次应用的环境变量：%s）: %w",
-			strings.Join(applied, " "), err)
-	}
-
-	cfg.applyDefaults()
-
-	// 环境可能在 APP_ENV 里被改写，安全默认值要等两轮覆盖都结束再定。
-	cfg.Database.prod = cfg.IsProd()
-
-	if err := cfg.Validate(); err != nil {
-		return nil, err
-	}
-	return &cfg, nil
+//
+// 加载细节（多模块文件、.env、三级优先级、编译期前缀）都在 load.go，这里保留签名供 main 调用。
+func Load(dir, prefix string) (*Config, error) {
+	return load(dir, prefix)
 }
 
 func (c *Config) applyDefaults() {
@@ -332,6 +290,17 @@ func envPrefixFor(name string) string {
 	return prefix + "_"
 }
 
+// envPrefix 解析环境变量前缀：编译期注入的非空值优先，否则按 app.name 推导。
+//
+// 注入走 main.envPrefix（见 cmd/server），传进来时可能带或不带结尾下划线，这里统一补上。
+func envPrefix(injected, appName string) string {
+	injected = strings.TrimSpace(injected)
+	if injected == "" {
+		return envPrefixFor(appName)
+	}
+	return strings.TrimSuffix(injected, "_") + "_"
+}
+
 // applyEnv 把环境变量写进配置树，返回本次真正生效的变量名（用于报错时给线索）。
 //
 // 变量名不是手写的清单，而是从结构体推导：加一个字段就自动多一个环境变量，
@@ -342,35 +311,8 @@ func envPrefixFor(name string) string {
 //
 // map 类型的键（database.params）不提供环境变量出口：它按驱动解释，硬塞一个字符串
 // 会拼出非法连接串，需要改这类参数的场景请直接改配置文件的 params 段。
-func applyEnv(k *koanf.Koanf, prefix string) ([]string, error) {
-	keys := envKeys()
-
-	seen := make(map[string]string, len(keys))
-	applied := make([]string, 0, len(keys))
-
-	for _, key := range keys {
-		// app.name 决定前缀本身：再让它走环境变量就是自指——改了名字前缀也跟着变，
-		// 于是「用哪个前缀去读 name」没有答案。重命名请直接改配置文件。
-		if key == "app.name" {
-			continue
-		}
-
-		name := envName(prefix, key)
-		if prev, dup := seen[name]; dup {
-			return nil, fmt.Errorf("配置项 %s 与 %s 推导出同一个环境变量名 %s，请改名",
-				prev, key, name)
-		}
-		seen[name] = key
-
-		val, ok := os.LookupEnv(name)
-		if !ok || val == "" {
-			continue
-		}
-		k.Set(key, val)
-		applied = append(applied, name)
-	}
-	return applied, nil
-}
+//
+// 实际挑选变量、写回值的过程在 load.go 的 applyEnvOverrides；这里保留纯函数部分便于单测。
 
 // envKeys 用反射遍历配置结构体的 yaml tag，列出每个叶子字段的配置路径。
 //
@@ -425,29 +367,6 @@ func envKeys() []string {
 func envName(prefix, key string) string {
 	key = strings.TrimPrefix(key, "app.")
 	return prefix + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
-}
-
-// stringToSlice 让 `APP_HTTP_CORS_ORIGINS=https://a,https://b` 覆盖成两项。
-//
-// 弱类型转换只会把整串塞进一个元素（于是跨域全部失效且不报错），必须显式按逗号拆，
-// 并顺手去掉首尾空格与空项——环境变量里带空格是最常见的手滑。
-func stringToSlice(from, to reflect.Type, data any) (any, error) {
-	if from.Kind() != reflect.String || to.Kind() != reflect.Slice {
-		return data, nil
-	}
-	raw, ok := data.(string)
-	if !ok {
-		return data, nil
-	}
-
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out, nil
 }
 
 // Validate 校验启动必需项，把配置问题暴露在启动阶段而不是首次请求。

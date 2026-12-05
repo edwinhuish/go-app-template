@@ -1,0 +1,14 @@
+# http 段：HTTP 服务配置。
+#
+# 本文件只负责 http 模块；首次启动会复制为 configs/http.yml（不入库）。
+http:
+  # 监听地址；消费方连的就是这个端口。
+  addr: ":8080"
+  # debug | release。release（或 app.env=prod）时不注册 /openapi.json 与 /docs。
+  mode: debug
+  # 跨域白名单，精确匹配；空列表会退化为允许任意来源，生产必须显式配置。
+  cors_origins:
+    - http://localhost:5173
+    - http://127.0.0.1:5173
+  # 优雅退出的等待秒数，必须大于 0。
+  shutdown_timeout: 10

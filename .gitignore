@@ -24,7 +24,9 @@ data/
 .env
 .env.*
 !.env.example
-configs/config.local.yaml
+# 后端配置按模块拆分：仓库只提交 *.yml.example，运行用的 *.yml 由程序首次启动生成。
+apps/server/configs/*.yml
+!apps/server/configs/*.yml.example
 
 # logs
 logs/

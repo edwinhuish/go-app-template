@@ -10,13 +10,20 @@ version: '3'
 vars:
   BIN_DIR: bin
   APP_NAME: app-server
-  CONFIG_FILE: configs/config.yaml
+  # 配置按模块拆分在 configs/ 下（app/http/database/cache/jwt/log 各一份 .yml）。
+  # 仓库只提交 *.yml.example，首次启动缺失的 .yml 由程序从示例生成。
+  CONFIG_DIR: configs
   AIR_VERSION: v1.67.4
   AIR_CONFIG: .air.toml
   # staticcheck 只用 go run 拉，不进 go.mod：它是检查工具，不是运行时依赖。
   STATICCHECK_VERSION: v0.8.2
   # 本端要用到的容器都在本目录里定义：容器属于本端的开发环境，不放在仓库根。
   COMPOSE_FILE: docker-compose.dev.yml
+  # 编译期注入的环境变量前缀（默认空 = 按 app.name 推导）：
+  #   task build ENV_PREFIX=ORDERS
+  # 预留空值：只在非空时追加 -X，避免空串把默认推导覆盖掉。
+  ENV_PREFIX:
+    sh: printf '%s' "${ENV_PREFIX:-}"
   # 版本号正本是仓库根目录的 VERSION.txt，构建期注入：
   # 产物因此能在任何目录用 -version 自证。命令行 task build APP_VERSION=1.2.3 可覆盖。
   #
@@ -74,10 +81,17 @@ tasks:
         silent: true
 
   build:
-    desc: 编译到 bin/（版本号取根目录 VERSION.txt，可用 APP_VERSION=1.2.3 覆盖）
+    desc: 编译到 bin/（版本号取根目录 VERSION.txt，可用 APP_VERSION=1.2.3 覆盖；ENV_PREFIX 指定环境变量前缀）
     cmds:
       - mkdir -p {{.BIN_DIR}}
-      - go build -trimpath -ldflags "-s -w -X main.version={{.APP_VERSION}} -X main.commit={{.COMMIT}} -X main.date={{.BUILD_DATE}}" -o {{.BIN_DIR}}/{{.APP_NAME}} ./cmd/server
+      # 前缀非空才注入 -X：空串注入会把「按 app.name 推导」的默认行为覆盖成空。
+      - |
+        set -euf
+        prefix_flag=""
+        if [ -n "{{.ENV_PREFIX}}" ]; then
+          prefix_flag="-X main.envPrefix={{.ENV_PREFIX}}"
+        fi
+        go build -trimpath -ldflags "-s -w -X main.version={{.APP_VERSION}} -X main.commit={{.COMMIT}} -X main.date={{.BUILD_DATE}} $prefix_flag" -o {{.BIN_DIR}}/{{.APP_NAME}} ./cmd/server
 
   dev:
     # 一个入口覆盖三件事：默认热重载、--db 换库、--once 单次、--down 收尾。
@@ -115,29 +129,30 @@ tasks:
             esac
           done
 
-          # 先把容器的事办完：--down 只停容器，不启动服务。
+          # 容器的事先办完：--down 只停容器，不启动服务。
           if [ "$down" = true ]; then
             docker compose -f {{.COMPOSE_FILE}} down
             exit 0
           fi
 
-          config={{.CONFIG_FILE}}
+          # --db 现在只负责拉起容器；连哪个库由环境变量 / .env 决定
+          # （见 configs/database.yml.example 里的换库说明），不再切换整份配置文件。
           case "$db" in
             pg)
-              config=configs/config.postgres.yaml
               docker compose -f {{.COMPOSE_FILE}} up -d --wait postgres redis
               ;;
             mysql)
-              config=configs/config.mysql.yaml
               docker compose -f {{.COMPOSE_FILE}} up -d --wait mysql redis
               ;;
           esac
 
           mkdir -p data
 
+          config_dir={{.CONFIG_DIR}}
+
           # --once：跑一次就退，不监听变更，也不需要 air。
           if [ "$once" = true ]; then
-            exec go run ./cmd/server -config "$config"
+            exec go run ./cmd/server -config-dir "$config_dir"
           fi
 
           if ! command -v air >/dev/null 2>&1; then
@@ -145,7 +160,7 @@ tasks:
             exit 1
           fi
           # `--` 之后的参数由 air 追加给被启动的二进制。
-          exec air -c {{.AIR_CONFIG}} -- -config "$config"
+          exec air -c {{.AIR_CONFIG}} -- -config-dir "$config_dir"
         silent: true
 
   tool:air:
@@ -157,7 +172,7 @@ tasks:
     desc: 运行已编译的二进制
     deps: [build]
     cmds:
-      - ./{{.BIN_DIR}}/{{.APP_NAME}} -config {{.CONFIG_FILE}}
+      - ./{{.BIN_DIR}}/{{.APP_NAME}} -config-dir {{.CONFIG_DIR}}
 
   test:
     desc: 运行单元测试（-race：内存缓存与中间件都有并发路径）

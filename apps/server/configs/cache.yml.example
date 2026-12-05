@@ -1,0 +1,23 @@
+# cache 段：缓存实现配置。
+#
+# 本文件只负责 cache 模块；首次启动会复制为 configs/cache.yml（不入库）。
+#
+# 换 Redis 不用改代码，只改 driver 与 cache.redis.addr。
+cache:
+  driver: memory
+  # 统一加在业务 key 前，两套实现都生效，切换驱动后 key 语义不变。
+  prefix: "app:"
+  # 仅 driver=redis 时生效：redis 连不上是否退回内存。生产应为 false。
+  fallback_to_memory: true
+  memory:
+    # 落盘，重启后登录态、限流计数不会突然清零。
+    persist: true
+    path: "data/cache.snapshot"
+    # 写操作只置脏标记，按这个间隔合并落盘；退出时还会再刷一次。
+    save_interval: 30
+  redis:
+    addr: ""
+    password: ""
+    db: 0
+    # 连接与读写超时（秒），0 表示取默认值。
+    dial_timeout: 2

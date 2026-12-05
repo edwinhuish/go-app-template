@@ -235,42 +235,74 @@ handler ──> service ──> repository ──> model
 
 ## 6. 配置与密钥
 
-优先级：**配置文件 < 环境变量**，生产模板 `configs/config.prod.yaml`。
+加载库：`viper`（类型安全读取多份 yaml）+ `godotenv`（读 `.env`），入口是 `internal/config.Load(dir, prefix)`，
+`cmd/server` 用 `-config-dir` 指定目录（默认 `configs`）。
 
-变量名由字段的 yaml 路径推导，**不需要单独登记**：前缀取自 `app.name`（转大写 + `_`，非 ASCII
+**配置按模块拆分**，`configs/` 下每份只管一个模块：
+
+| 文件 | 模块 |
+|---|---|
+| `app.yml.example` | `app.*`（name / env / seed_admin_*） |
+| `http.yml.example` | `http.*` |
+| `database.yml.example` | `database.*` |
+| `cache.yml.example` | `cache.*` |
+| `jwt.yml.example` | `jwt.*` |
+| `log.yml.example` | `log.*` |
+
+仓库**只提交 `*.yml.example`**；运行用的 `*.yml` 由程序在首次启动时从同名示例复制生成（已进
+`.gitignore`）。要改默认值就改生成出来的 `*.yml`，不要改示例文件——示例是与代码一起评审的样板。
+dev / prod / mysql / postgres 等环境差异**一律走 `.env` 与环境变量**，不再维护整份环境配置。
+
+优先级**从高到低**：
+
+```
+环境变量  >  项目根目录 .env（apps/server/.env）  >  configs/<模块>.yml  >  内置默认值
+```
+
+环境变量前缀：默认取自 `app.name`（见下表推导规则）；也可在**构建期**指定自定义前缀：
+
+```bash
+task build ENV_PREFIX=ORDERS                  # 产物读 ORDERS_*，仍未覆盖 app.name 的默认推导
+go build -ldflags "-X main.envPrefix=ORDERS" ./cmd/server
+```
+
+`-X main.envPrefix` 注入的值优先于 `app.name` 推导；留空则回落到推导值。
+
+变量名由字段的 yaml 路径推导，**不需要单独登记**：前缀（转大写 + `_`，非 ASCII
 字母数字换成下划线），后面接路径，层级与键名统一用下划线、`app` 段并进前缀。例：
 
-| `app.name` | `http.addr` | `database.dsn` | `cache.memory.save_interval` |
+| 前缀来源 | `http.addr` | `database.dsn` | `cache.memory.save_interval` |
 |---|---|---|---|
-| `app` | `APP_HTTP_ADDR` | `APP_DATABASE_DSN` | `APP_CACHE_MEMORY_SAVE_INTERVAL` |
-| `orders` | `ORDERS_HTTP_ADDR` | `ORDERS_DATABASE_DSN` | `ORDERS_CACHE_MEMORY_SAVE_INTERVAL` |
-| `app-server` | `APP_SERVER_HTTP_ADDR` | `APP_SERVER_DATABASE_DSN` | `APP_SERVER_CACHE_MEMORY_SAVE_INTERVAL` |
+| `app.name=app` 或 `envPrefix=APP` | `APP_HTTP_ADDR` | `APP_DATABASE_DSN` | `APP_CACHE_MEMORY_SAVE_INTERVAL` |
+| `app.name=orders` 或 `envPrefix=ORDERS` | `ORDERS_HTTP_ADDR` | `ORDERS_DATABASE_DSN` | `ORDERS_CACHE_MEMORY_SAVE_INTERVAL` |
+| `app.name=app-server` 或 `envPrefix=APP_SERVER` | `APP_SERVER_HTTP_ADDR` | `APP_SERVER_DATABASE_DSN` | `APP_SERVER_CACHE_MEMORY_SAVE_INTERVAL` |
 
 前缀随项目名走，同一个模板跑两套服务时两套变量互不覆盖。**`app.name` 自己不能被环境变量改**：
 它决定前缀，再让它走环境变量就成了自指。加一个字段就自动多一个变量。
 
 - 列表用逗号分隔，自动去首尾空格与空项：`APP_HTTP_CORS_ORIGINS="https://a,https://b"`。
-- 空字符串视为「未设置」，保持配置文件里的值——`VAR=${VAR}` 展开成空串不会把生产密钥清空。
+- 空字符串视为「未设置」，保持下一级的值——`VAR=${VAR}` 展开成空串不会把生产密钥清空。
+- `.env` 不覆盖已存在的真实环境变量（`godotenv` 的默认行为），因此环境变量天然压过 `.env`。
 - 取值非法（`APP_HTTP_SHUTDOWN_TIMEOUT=abc`）直接拒绝启动，并点名是哪个变量。
-- `database.params` 这类 map 没有环境变量出口，改它们请直接改配置文件。
+- `database.params` 这类 map 没有环境变量出口，改它们请直接改配置文件（`database.yml`）。
+- 配置目录不存在直接报错；某个模块的 `.yml` 与 `.example` 都不存在时该模块全走内置默认值，不报错。
 
 | 项 | 默认 | 说明 |
 |---|---|---|
 | `http.addr` | `:8080` | 监听地址；消费方连的就是这个端口 |
 | `http.cors_origins` | 本地 `5173` 两个来源 | 跨域白名单；**生产必须非空**，空名单的语义是允许任意来源，`Validate` 会拒绝启动 |
 | `app.seed_admin_*` | `admin` / `admin123` | 仅在 `database.seed: true` 时建号，上线前必须改 |
-| `database.auto_migrate` | `true` | 启动即同步表结构；生产建议改显式迁移 |
+| `database.auto_migrate` | `database.yml.example` 里为 `true` | 启动即同步表结构；生产建议改显式迁移（代码零值是 `false`，需显式开启） |
 | `database.driver` | `sqlite` | 也可 `postgres` / `mysql`，字段名一致 |
 | `cache.driver` | `memory`（落盘 `data/cache.snapshot`） | 也可 `redis`；`fallback_to_memory` 生产应为 false |
 | `jwt.secret` | 开发用固定串 | 生产必须用 `APP_JWT_SECRET` 注入 32 位以上随机串 |
 | `log.level` / `log.format` | `info` / `text` | 生产建议 json |
-
 - 密码、JWT 密钥、DSN 生产一律走环境变量，不进仓库。
 - 启动期就校验（`config.Validate`）：驱动名、必填项、生产环境的密钥长度、seed 开关、
   `cors_origins` 非空，以及几个时长/间隔不能为负（负值会在 `time.NewTicker` 里 panic）。
   失败就退出，而不是等到第一个请求才 500。
-- 新增配置项要同时改：结构体字段（带 `yaml` tag）+ 默认值 + 校验 + 本节表格；只加结构体字段等于给了个零值。
-  环境变量出口由 `yaml` tag 自动推导，不用再登记一次——但 tag 写错，变量名就会跟着错。
+- 新增配置项要同时改：结构体字段（带 `yaml` tag）+ 默认值 + 校验 + **对应模块的 `.yml.example`** + 本节表格；
+  只加结构体字段等于给了个零值。环境变量出口由 `yaml` tag 自动推导，不用再登记一次——但 tag 写错，变量名就会跟着错。
 
 ## 7. 注释与命名
 

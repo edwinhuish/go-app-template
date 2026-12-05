@@ -3,7 +3,7 @@
 // 只负责：解析启动参数 -> 加载配置 -> 装配应用 -> 启停 HTTP 服务。
 // 业务逻辑一律下沉到 internal 下的各层。
 //
-// 除 -config 外只有一个附加参数：
+// 除 -config-dir 外只有一个附加参数：
 //
 //	-version  打印版本信息然后退出
 package main
@@ -36,6 +36,10 @@ var (
 	version = "dev"
 	commit  = "none"
 	date    = "unknown"
+	// envPrefix 由构建期注入，覆盖默认按 app.name 推导的环境变量前缀：
+	//   go build -ldflags "-X main.envPrefix=ORDERS"
+	// 留空则回落到 app.name 推导（见 internal/config）。
+	envPrefix = ""
 )
 
 func main() {
@@ -46,7 +50,7 @@ func main() {
 }
 
 func run() error {
-	configPath := flag.String("config", "configs/config.yaml", "配置文件路径")
+	configDir := flag.String("config-dir", "configs", "配置目录（按模块拆分的 *.yml）")
 	showVersion := flag.Bool("version", false, "打印版本信息并退出")
 	flag.Parse()
 
@@ -59,7 +63,7 @@ func run() error {
 		return nil
 	}
 
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.Load(*configDir, envPrefix)
 	if err != nil {
 		return err
 	}

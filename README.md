@@ -60,7 +60,7 @@ task server:dev              # 后端 :8080（air 热重载）—— 另开一�
 参数原样交给子项目，根不校验内容（详见「命令与参数」）。
 
 打开 <http://localhost:5173>，开发环境默认账号 **admin / admin123**
-（来自 `apps/server/configs/config.yaml` 的 `app.seed_admin_*`，上线前必须改）。
+（来自 `apps/server/configs/app.yml.example` 的 `app.seed_admin_*`，上线前必须改）。
 
 首次启动会自动建表并写入这个管理员账号。两个开关在配置里：
 
@@ -82,10 +82,10 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 │   ├── server/                   Go 服务
 │   │   ├── AGENTS.md             后端规范正本（只此一份）
 │   │   ├── cmd/server/           入口：解析参数 → 装配 → 启停
-│   │   ├── configs/              分环境配置（默认 SQLite / postgres / mysql / prod）
+│   │   ├── configs/              分模块配置示例（app/http/database/cache/jwt/log 各一份 *.yml.example）
 │   │   ├── internal/
 │   │   │   ├── bootstrap/        依赖装配、种子数据
-│   │   │   ├── config/           配置加载（yaml + 以 app.name 为前缀的环境变量）、默认值、校验
+│   │   │   ├── config/           配置加载（viper 多模块 yaml + godotenv，环境变量以 app.name 为前缀）
 │   │   │   ├── dto/              请求/响应契约（不依赖 model）
 │   │   │   ├── handler/          HTTP 适配层
 │   │   │   ├── infra/            database / cache / logger
@@ -138,11 +138,12 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 | 跑一次就退、不热重载 | `task server:dev -- --once` |
 | 停掉上面拉起的容器 | `task server:dev -- --down`（数据卷保留） |
 
-容器属于**后端自己的开发环境**：编排文件在 `apps/server/deployments/docker-compose.yml`，
+容器属于**后端自己的开发环境**：编排文件在 `apps/server/docker-compose.dev.yml`，
 由后端 `dev` 的 `--db=pg` / `--db=mysql` 负责启动，根目录不再有统一的 `infra:up` / `infra:down`
 ——哪个端需要什么容器，由那个端的 dev 命令自己管。
 
-切换只改配置，不改代码。也可以用环境变量整段覆盖：
+切换只改配置，不改代码。后端配置**按模块拆分**在 `apps/server/configs/`（`app/http/database/cache/jwt/log` 各一份），
+仓库只提交 `*.yml.example`，首次启动自动生成 `*.yml`。环境差异走 `apps/server/.env` 或环境变量：
 
 ```bash
 APP_DATABASE_DRIVER=postgres APP_DATABASE_HOST=127.0.0.1 APP_DATABASE_USER=app \
@@ -151,13 +152,15 @@ APP_CACHE_DRIVER=redis APP_CACHE_REDIS_ADDR=127.0.0.1:6379 \
 task -d apps/server run
 ```
 
-优先级：配置文件 < 环境变量。变量名 = **`app.name` 转大写** + `_` + yaml 路径（`app` 段并进前缀，
+优先级（从高到低）：环境变量 > `apps/server/.env` > `configs/<模块>.yml` > 内置默认值。
+变量名 = **`app.name` 转大写** + `_` + yaml 路径（`app` 段并进前缀，
 层级与键名统一用下划线）：`app.name: app` 时是 `APP_HTTP_ADDR`、`APP_DATABASE_DSN`、
 `APP_CACHE_MEMORY_SAVE_INTERVAL`；改成 `app.name: orders`，同一批配置就变成 `ORDERS_HTTP_ADDR`、
-`ORDERS_DATABASE_DSN`——同一个模板跑两套服务时两套变量互不干扰。
+`ORDERS_DATABASE_DSN`——同一个模板跑两套服务时两套变量互不干扰。也可构建期指定前缀：
+`task -d apps/server build ENV_PREFIX=ORDERS`。
 
 配置结构体里的每个叶子字段都能覆盖，不必先在 yaml 里写出来；列表用逗号分隔，空值视为未设置，
-取值非法会拒绝启动。`app.name` 自己不能用环境变量改（它决定前缀）。生产模板见 `configs/config.prod.yaml`。
+取值非法会拒绝启动。`app.name` 自己不能用环境变量改（它决定前缀）。
 
 ## 命令
 
@@ -360,7 +363,7 @@ scripts/release-notes.sh v1.3.0 v1.2.0         # 第二个参数留空 = 首次�
 5. 生效：`task install`（首次会生成锁文件，**把锁文件提交上去**）→ `task dev` 打开
    <http://localhost:5173> → `task lint` 与 `task build` 通过。
 
-**后端不需要改**，除非新前端换了端口（那就改后端 `configs/config.yaml` 的监听端口，或改
+**后端不需要改**，除非新前端换了端口（那就改后端 `apps/server/configs/http.yml` 的监听端口，或改
 Vite 的 proxy target，二选一，不要两边都改）。
 
 ### 替换后端
@@ -369,9 +372,9 @@ Vite 的 proxy target，二选一，不要两边都改）。
 
 1. 移走旧服务：`git rm -r apps/server`（或 `git mv` 到 `apps/server.old`）。
 2. 把新服务拷成 `apps/server`。换目录名要同步本文与 `docs/architecture.md` 里的路径引用，
-   以及 `.gitignore` 里按目录名匹配的 `data/`、`configs/config.local.yaml`（确认仍覆盖新路径）。
+   以及 `.gitignore` 里按目录名匹配的 `data/`、`apps/server/configs/*.yml`（确认仍覆盖新路径）。
    新工程要额外容器时，把自己的 compose 文件放在自己的目录里，由自己的 `dev` 负责拉起
-   （现有后端就是这样做的：`apps/server/deployments/docker-compose.yml`）。
+   （现有后端就是这样做的：`apps/server/docker-compose.dev.yml`）。
 3. 补 `apps/server/Taskfile.yml`，任务名对上统一入口（定义哪个就派发哪个，没定义就跳过）：
 
    | 任务 | 根里由谁调用 |
@@ -390,9 +393,9 @@ Vite 的 proxy target，二选一，不要两边都改）。
 
    | 配置项 | 位置 | 改什么 |
    |---|---|---|
-   | 监听端口 | `configs/config*.yaml` | 与前端 `vite.config.ts` 的 proxy target 对上，默认 8080 |
-   | 环境变量前缀 | `internal/config`（或新框架的对应位置） | 换了前缀要同步本文「存储」一节的环境变量示例与 `apps/server/AGENTS.md` 第 6 节（配置与密钥） |
-   | 配置文件位置与文件名 | `configs/config.yaml` 等 | 本文、`.gitignore` 的 `configs/config.local.yaml`、Taskfile 的 `CONFIG_FILE` 都引用这个路径，换名要一起改 |
+   | 监听端口 | `configs/http.yml`（或 `http.yml.example` 默认值） | 与前端 `vite.config.ts` 的 proxy target 对上，默认 8080 |
+   | 环境变量前缀 | `internal/config` 或构建期 `ENV_PREFIX` | 换了前缀要同步本文「存储」一节的环境变量示例与 `apps/server/AGENTS.md` 第 6 节（配置与密钥） |
+   | 配置目录与文件名 | `configs/*.yml.example`（模块文件名） | 本文、`.gitignore` 的 `apps/server/configs/*.yml`、Taskfile 的 `CONFIG_DIR` 都引用这个名字，换名要一起改 |
    | 数据目录 | `data/` | 默认 SQLite 与缓存快照落在这里，`.gitignore` 已忽略同名的 `data/` |
    | 二进制名 | Taskfile 的 `APP_NAME`、`Dockerfile`、`.github/workflows/release.yml` 的 `APP_NAME` | 本文 `-version` 示例与 `docker build` 引用它 |
    | 热重载配置 | `.air.toml` 与 Taskfile 的 `AIR_CONFIG` | `task dev` 派发的 `dev` 任务走 `air -c .air.toml`；新工程不用 air 就改 `dev` 任务，别让根 `task dev` 直接挂掉 |
@@ -421,14 +424,14 @@ Vite 的 proxy target，二选一，不要两边都改）。
 | 占位 | 出现位置 | 替换为 |
 |---|---|---|
 | `example.com/app` | `apps/server/go.mod` 与所有 import | 你的模块路径（如 `github.com/you/project`） |
-| `app` / `App` | `configs/*.yaml` 的 `app.name`（**它同时决定环境变量前缀**，`orders` → `ORDERS_*`）、缓存前缀、`index.html` 标题、`AppLayout` 里的品牌名 | 项目名 |
+| `app` / `App` | `configs/app.yml.example` 的 `app.name`（**它同时决定环境变量前缀**，`orders` → `ORDERS_*`）、缓存前缀、`index.html` 标题、`AppLayout` 里的品牌名 | 项目名 |
 | `app-server` | `apps/server/Taskfile.yml`、`Dockerfile`、`main.go` 的 `-version` 输出、`.github/workflows/release.yml` 的 `APP_NAME` | 二进制名 |
-| `admin` / `admin123` | `configs/config.yaml` 的 `app.seed_admin_*` | 初始管理员账号 |
+| `admin` / `admin123` | `configs/app.yml.example` 的 `app.seed_admin_*` | 初始管理员账号 |
 | `app_token` | `apps/web/src/constants/index.ts` | 前端令牌键（换项目名时一起换） |
 | `app-web` | `apps/web/package.json` 的 `name` | 前端包名 |
-| `app-postgres` / `app-mysql` / `app-redis` | `apps/server/deployments/docker-compose.yml` | 容器名与库名 |
+| `app-postgres` / `app-mysql` / `app-redis` | `apps/server/docker-compose.dev.yml` | 容器名与库名 |
 | `0.1.0` | `VERSION.txt`、`apps/web/package.json` | 起始版本 |
-| `https://app.example.com` | `configs/config.prod.yaml` 的 CORS | 你的域名 |
+| `https://app.example.com` | `configs/http.yml.example` 的 CORS（生产用 `APP_HTTP_CORS_ORIGINS` 覆盖） | 你的域名 |
 | `biz_note` / `Note` / `/notes` | 示例模块（见下） | 真实业务实体 |
 
 示例模块要整体删除时，按这条链路清一遍（删完 `go build ./...` 会告诉你漏了哪里）：

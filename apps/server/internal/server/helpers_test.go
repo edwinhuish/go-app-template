@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"example.com/app/internal/bootstrap"
@@ -91,12 +92,20 @@ jwt:
 func newTestApp(t *testing.T, cfgYAML string) (*httptest.Server, *bootstrap.App) {
 	t.Helper()
 
-	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
-		t.Fatalf("写测试配置: %v", err)
+	// 测试配置仍写成单份完整 yaml：再按顶层键切成 app/http/... 六份写入目录。
+	// 这样调用方不用关心多文件结构，而加载路径与生产一致（都走 config.Load）。
+	dir := t.TempDir()
+	for _, module := range []string{"app", "http", "database", "cache", "jwt", "log"} {
+		section := yamlSection(cfgYAML, module)
+		if section == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, module+".yml"), []byte(section), 0o600); err != nil {
+			t.Fatalf("写测试配置 %s.yml: %v", module, err)
+		}
 	}
 
-	cfg, err := config.Load(cfgPath)
+	cfg, err := config.Load(dir, "")
 	if err != nil {
 		t.Fatalf("加载测试配置: %v", err)
 	}
@@ -110,6 +119,32 @@ func newTestApp(t *testing.T, cfgYAML string) (*httptest.Server, *bootstrap.App)
 	srv := httptest.NewServer(app.Server.Handler())
 	t.Cleanup(srv.Close)
 	return srv, app
+}
+
+// yamlSection 从一份顶层键完整的 yaml 里抽出指定模块段（含该键本身），其余模块丢弃。
+//
+// 测试用例写的是「一份完整配置」，但加载器按模块读多份文件；这里按顶层键做一次
+// 极简切分，避免每个测试都得手写 6 个文件。
+func yamlSection(cfgYAML, module string) string {
+	lines := strings.Split(cfgYAML, "\n")
+	header := module + ":"
+	var out []string
+	inSection := false
+	for _, line := range lines {
+		if strings.HasPrefix(line, header) && !strings.HasPrefix(line, "  ") {
+			inSection = true
+			out = append(out, line)
+			continue
+		}
+		if inSection {
+			// 遇到下一个顶层键（顶格且不是注释/空行）即结束本段。
+			if line != "" && line[0] != ' ' && line[0] != '\t' && line[0] != '#' {
+				break
+			}
+			out = append(out, line)
+		}
+	}
+	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
 }
 
 // newTestServer 只要 HTTP 服务本身。
