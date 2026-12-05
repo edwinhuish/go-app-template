@@ -246,6 +246,16 @@ handler ──> service ──> repository ──> model
 | 事务 | 跨仓储写入用 `repository.TxManager.Transaction`（装配后是 `bootstrap.App.Tx`），仓储按 ctx 自动加入；回滚/提交/嵌套三条语义由 `internal/repository/tx_test.go` 钉住 |
 | 多库支持 | 上层永远拿 `*gorm.DB`；驱动差异只在 `infra/database` 与 `pkg/dialect` 里消化 |
 
+缓存键的命名空间**只在 `internal/infra/cache` 定义**（`KeySession` / `KeyLoginFail` /
+`KeyRateLimit`），不要在业务包里再写 `"session:"` 这类字面量——共用一套 Redis 时，重名或漏改
+只会在生产上以「限流把会话踢掉」这种形式暴露。实际键 = `cache.prefix`（配置注入）+ 命名空间 + 业务标识：
+
+| 键前缀 | 后缀 | 用途 | TTL |
+|---|---|---|---|
+| `cache.KeySession` | 令牌 JTI | 登录会话，登出即失效 | 令牌有效期（`jwt.expire`） |
+| `cache.KeyLoginFail` | 用户名 | 登录失败计数，达阈值即锁定 | `jwt.login_fail_window` |
+| `cache.KeyRateLimit` | `scope:调用方标识` | 限流滑动窗口（当前 scope 为 `login`） | 由 `middleware.RateLimit` 的窗口参数决定 |
+
 「换存储不改代码」是这个工程的前提：`database.driver` 改成 `postgres` / `mysql` / `sqlite`，
 `cache.driver` 改成 `redis` / `memory`，业务层零改动。改完至少跑一次 `task test`，再接真实库验证。
 

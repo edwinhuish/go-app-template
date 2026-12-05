@@ -21,9 +21,6 @@ import (
 )
 
 const (
-	sessionKeyPrefix = "session:"
-	// loginFailPrefix 是登录失败计数的键前缀；窗口长度由 AuthConfig.LoginFailWindow 决定。
-	loginFailPrefix = "login_fail:"
 	// loginFailResetAttempts 是登录成功后清理失败计数的尝试次数（含首次）。
 	loginFailResetAttempts = 2
 )
@@ -142,7 +139,7 @@ func (s *authService) HashPassword(plain string) (string, error) {
 // 代价是任何人都能用 5 次错误把某个账号挡在门外。这是有意选择的取舍：要抗
 // 分布式爆破应该在入口按 IP 限流，而不是靠放宽这里的判断（那样等于没有锁定）。
 func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error) {
-	failKey := loginFailPrefix + req.Username
+	failKey := cache.KeyLoginFail + req.Username
 
 	if locked(ctx, s.sessions, failKey, s.cfg.MaxLoginFail) {
 		return nil, errLoginTooManyFails
@@ -202,7 +199,7 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Log
 	}
 
 	// 会话落缓存：签名有效还不够，登出后要能立刻失效。
-	if err := s.sessions.Set(ctx, sessionKeyPrefix+tokenID,
+	if err := s.sessions.Set(ctx, cache.KeySession+tokenID,
 		strconv.FormatUint(uint64(user.ID), 10), s.cfg.Expire); err != nil {
 		return nil, errs.Wrap(err, errs.CodeInternal, "写入会话失败")
 	}
@@ -223,7 +220,7 @@ func (s *authService) Logout(ctx context.Context, tokenID string) error {
 	if tokenID == "" {
 		return nil
 	}
-	return s.sessions.Del(ctx, sessionKeyPrefix+tokenID)
+	return s.sessions.Del(ctx, cache.KeySession+tokenID)
 }
 
 // Verify 校验令牌签名、会话存在性与账号当前状态，返回去掉了敏感字段的身份。
@@ -259,7 +256,7 @@ func (s *authService) Verify(ctx context.Context, token string) (*ctxs.Principal
 		return nil, errs.ErrUnauthorized
 	}
 
-	sessionUserID, err := s.sessions.Get(ctx, sessionKeyPrefix+claims.ID)
+	sessionUserID, err := s.sessions.Get(ctx, cache.KeySession+claims.ID)
 	if err != nil {
 		if errors.Is(err, cache.ErrMiss) {
 			return nil, errs.ErrUnauthorized

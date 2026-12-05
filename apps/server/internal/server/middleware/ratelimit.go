@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/app/internal/ctxs"
+	"example.com/app/internal/infra/cache"
 	"example.com/app/internal/pkg/errs"
 	"example.com/app/internal/pkg/response"
 )
@@ -38,7 +39,7 @@ func RateLimit(
 				return
 			}
 
-			key := "ratelimit:" + scope + ":" + clientIP(r)
+			key := cache.KeyRateLimit + scope + ":" + clientIP(r)
 			n, err := limiter.Incr(r.Context(), key, window)
 			if err != nil {
 				// 缓存不可用时放行，与登录失败计数的取舍一致（见 service.locked）：

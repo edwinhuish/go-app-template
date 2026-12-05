@@ -276,7 +276,7 @@ func TestLoginRejectsBeforePasswordCheck(t *testing.T) {
 
 	ctx := context.Background()
 	for i := 0; i < 5; i++ {
-		if _, err := c.Incr(ctx, loginFailPrefix+u.Username, 15*time.Minute); err != nil {
+		if _, err := c.Incr(ctx, cache.KeyLoginFail+u.Username, 15*time.Minute); err != nil {
 			t.Fatalf("预置失败次数: %v", err)
 		}
 	}

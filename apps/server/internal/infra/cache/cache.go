@@ -31,6 +31,20 @@ var ErrMiss = errors.New("cache: key not found")
 // 保证 Incr 撞上非数字值时两套实现都报错，而不是一边报错一边自动归零。
 var ErrNotInteger = errors.New("cache: value is not an integer")
 
+// 键命名空间的前缀。集中在这里，是为了让「这个键是谁写的」只靠一处就能查清：
+// 共用一套 redis 实例时，散落在各包里的字符串字面量要么重名、要么漏改，
+// 而 key 冲突只在生产上才暴露（比如限流计数把会话踢掉）。
+//
+// 全量前缀 = cache.prefix（配置注入）+ 这里的命名空间 + 业务标识。
+const (
+	// KeySession 是登录会话的键前缀，后缀是令牌的 JTI。
+	KeySession = "session:"
+	// KeyLoginFail 是登录失败计数的键前缀，后缀是用户名。
+	KeyLoginFail = "login_fail:"
+	// KeyRateLimit 是限流计数的键前缀，其后依次是限流 scope 与调用方标识。
+	KeyRateLimit = "ratelimit:"
+)
+
 // Cache 是缓存实现的统一接口。
 type Cache interface {
 	Get(ctx context.Context, key string) (string, error)
