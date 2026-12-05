@@ -136,7 +136,7 @@ tasks:
           fi
 
           # --db 现在只负责拉起容器；连哪个库由 configs/database.yml 决定
-          # （三份驱动示例见 configs/database.*.yml.example，复制对应的那份覆盖即可），
+          # （三种驱动的写法见 configs/database.yml.example 的注释），
           # 不改代码、也不切换整份环境配置。
           case "$db" in
             pg)

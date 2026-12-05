@@ -244,21 +244,15 @@ handler ──> service ──> repository ──> model
 |---|---|
 | `app.yml.example` | `app.*`（name / env / seed_admin_*） |
 | `http.yml.example` | `http.*` |
-| `database.sqlite.yml.example` | `database.*`，SQLite（默认，生成 `database.yml` 用的就是它） |
-| `database.postgres.yml.example` | `database.*`，PostgreSQL（含 `sslmode` / `TimeZone`） |
-| `database.mysql.yml.example` | `database.*`，MySQL（`charset` 等由代码补，仅需覆盖时写 `params`） |
+| `database.yml.example` | `database.*`（三种驱动的差异写在注释里：dsn 示例、`params` 语义、端口默认值） |
 | `cache.yml.example` | `cache.*` |
 | `jwt.yml.example` | `jwt.*` |
 | `log.yml.example` | `log.*` |
 
-`database` 的键名在各驱动间一致，但取值不同（SQLite 是文件、PostgreSQL 要 `sslmode`、
-MySQL 要字符集），所以拆成三份驱动专用示例。**首启动生成的 `database.yml` 取 SQLite 那份**
-（与内置默认驱动一致，见 `databaseExamples`）；换库时把对应示例复制成 `database.yml`：
-
-```bash
-cp configs/database.postgres.yml.example configs/database.yml
-cp configs/database.mysql.yml.example    configs/database.yml
-```
+`database` 保持**一份示例**：三种驱动的键名一致（`driver/dsn/host/port/user/password/name/params`），
+差异只在取值，示例文件用注释分区写清 SQLite / PostgreSQL / MySQL 各给什么
+（`sslmode`、`TimeZone`、`charset` 等）。换库通常只改 `driver` 与连接字段，业务代码零改动；
+`params` 是 map，没有环境变量出口，只能改 `database.yml`。
 
 仓库**只提交 `*.yml.example`**；运行用的 `*.yml` 由程序在首次启动时从同名示例复制生成（已进
 `.gitignore`）。要改默认值就改生成出来的 `*.yml`，不要改示例文件——示例是与代码一起评审的样板。
@@ -303,7 +297,7 @@ go build -ldflags "-X main.envPrefix=ORDERS" ./cmd/server
 | `http.addr` | `:8080` | 监听地址；消费方连的就是这个端口 |
 | `http.cors_origins` | 本地 `5173` 两个来源 | 跨域白名单；**生产必须非空**，空名单的语义是允许任意来源，`Validate` 会拒绝启动 |
 | `app.seed_admin_*` | `admin` / `admin123` | 仅在 `database.seed: true` 时建号，上线前必须改 |
-| `database.auto_migrate` | `database.*.yml.example` 里为 `true` | 启动即同步表结构；生产建议改显式迁移（代码零值是 `false`，需显式开启） |
+| `database.auto_migrate` | `database.yml.example` 里为 `true` | 启动即同步表结构；生产建议改显式迁移（代码零值是 `false`，需显式开启） |
 | `database.driver` | `sqlite` | 也可 `postgres` / `mysql`；三份驱动示例见上表 |
 | `cache.driver` | `memory`（落盘 `data/cache.snapshot`） | 也可 `redis`；`fallback_to_memory` 生产应为 false |
 | `jwt.secret` | 开发用固定串 | 生产必须用 `APP_JWT_SECRET` 注入 32 位以上随机串 |

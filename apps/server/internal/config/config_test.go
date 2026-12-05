@@ -228,68 +228,40 @@ func TestCORSOriginsNormalized(t *testing.T) {
 // TestExampleTemplatesLoad 守住仓库里的模块示例文件本身能被加载。
 //
 // 示例文件不参与编译，也不会被别的用例读到：新增一条校验/字段之后，最容易漏的就是它们。
-// 每个模块取它用于生成的那份示例（database 有多份驱动示例，逐份都要能加载），
-// 复制成 <module>.yml 后单独加载，断言能通过校验。
+// 每个模块把 <module>.yml.example 复制成 <module>.yml 后单独加载，断言能通过校验；
+// 同时确认 configs/ 下没有多余的示例文件（多出来的不会被任何加载路径读到）。
 func TestExampleTemplatesLoad(t *testing.T) {
 	// 生产需要密钥：示例里留的是开发用固定串，单独加载一个模块时其它模块走默认值。
 	t.Setenv("APP_JWT_SECRET", strings.Repeat("k", 32))
 
-	for _, module := range moduleFiles {
-		for _, example := range exampleFiles(module) {
-			path := filepath.Join("..", "..", "configs", example)
-			if _, err := os.Stat(path); err != nil {
-				t.Errorf("缺少示例文件 %s: %v", example, err)
-				continue
-			}
-			t.Run(example, func(t *testing.T) {
-				dir := t.TempDir()
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatalf("读取示例: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, module+".yml"), data, 0o600); err != nil {
-					t.Fatalf("写临时配置: %v", err)
-				}
-				// postgres / mysql 示例连的是本地容器，只校验配置本身，不建立连接。
-				if _, err := Load(dir, ""); err != nil {
-					t.Fatalf("示例未通过校验: %v", err)
-				}
-			})
-		}
-	}
-}
-
-// TestGeneratesDatabaseFromSQLiteExample 钉住 database 的默认示例：
-// 有多份驱动示例时，未指定驱动应生成 sqlite 那份（与内置默认驱动一致）。
-func TestGeneratesDatabaseFromSQLiteExample(t *testing.T) {
-	dir := t.TempDir()
-	// jwt.secret 是必填项，与 database 无关也要给一份合法的。
-	if err := os.WriteFile(filepath.Join(dir, "jwt.yml.example"), []byte("jwt:\n  secret: test-secret\n"), 0o600); err != nil {
-		t.Fatalf("写 jwt 示例: %v", err)
-	}
-	for _, name := range databaseExamples {
-		content := map[string]string{
-			"database.sqlite.yml.example":   "database:\n  driver: sqlite\n  max_open: 7\n",
-			"database.postgres.yml.example": "database:\n  driver: postgres\n  host: db\n  user: app\n  name: app\n",
-			"database.mysql.yml.example":    "database:\n  driver: mysql\n  host: db\n  user: app\n  name: app\n",
-		}[name]
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-			t.Fatalf("写示例 %s: %v", name, err)
-		}
-	}
-
-	cfg, err := Load(dir, "")
+	examples, err := filepath.Glob(filepath.Join("..", "..", "configs", "*.yml.example"))
 	if err != nil {
-		t.Fatalf("加载配置: %v", err)
+		t.Fatalf("枚举示例文件: %v", err)
 	}
-	if cfg.Database.Driver != DriverSQLite {
-		t.Errorf("database.driver = %q，期望默认取 sqlite 示例", cfg.Database.Driver)
+	if len(examples) != len(moduleFiles) {
+		t.Errorf("示例文件数量 = %d，期望 %d（%v）", len(examples), len(moduleFiles), moduleFiles)
 	}
-	if cfg.Database.MaxOpen != 7 {
-		t.Errorf("database.max_open = %d，期望来自 sqlite 示例的 7", cfg.Database.MaxOpen)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "database.yml")); err != nil {
-		t.Errorf("期望生成 database.yml: %v", err)
+
+	for _, module := range moduleFiles {
+		example := module + ".yml.example"
+		path := filepath.Join("..", "..", "configs", example)
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("缺少示例文件 %s: %v", example, err)
+			continue
+		}
+		t.Run(example, func(t *testing.T) {
+			dir := t.TempDir()
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("读取示例: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, module+".yml"), data, 0o600); err != nil {
+				t.Fatalf("写临时配置: %v", err)
+			}
+			if _, err := Load(dir, ""); err != nil {
+				t.Fatalf("示例未通过校验: %v", err)
+			}
+		})
 	}
 }
 

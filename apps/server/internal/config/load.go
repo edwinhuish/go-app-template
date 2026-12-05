@@ -20,29 +20,6 @@ import (
 // 因此本地改默认值不会污染仓库。
 var moduleFiles = []string{"app", "http", "database", "cache", "jwt", "log"}
 
-// databaseExamples 是 database 模块的驱动专用示例，按「默认优先」排列。
-//
-// 键名在各驱动间一致（driver/dsn/host/port/user/password/name/params），差异在取值：
-// sqlite 给文件路径、postgres 给 sslmode、mysql 给 charset/collation。因此分开示例，
-// 换库时把对应那份复制成 database.yml 即可，不用逐项对照注释改。
-//
-// 默认取第一份（sqlite）：未指定驱动时项目本来就走 SQLite + 内存缓存。
-var databaseExamples = []string{
-	"database.sqlite.yml.example",
-	"database.postgres.yml.example",
-	"database.mysql.yml.example",
-}
-
-// exampleFiles 返回生成 <module>.yml 时可用的示例文件名（按优先级）。
-//
-// 只有 database 有多份；其余模块一份示例对应一个模块。
-func exampleFiles(module string) []string {
-	if module == "database" {
-		return databaseExamples
-	}
-	return []string{module + ".yml.example"}
-}
-
 // Load 从 dir 目录加载各模块配置，再叠加 .env 与环境变量，最后补默认值并校验。
 //
 // 优先级（从高到低）：
@@ -117,33 +94,26 @@ func load(dir, prefix string) (*Config, error) {
 	return &cfg, nil
 }
 
-// ensureFromExample 在 dir/<m>.yml 缺失时，从该模块的示例复制一份。
+// ensureFromExample 在 dir/<m>.yml 缺失时，从 dir/<m>.yml.example 复制一份。
 //
 // 只在缺失时写：幂等，且不会覆盖使用者已经改过的 .yml。示例也不存在时什么都不做。
 // 生成失败（如只读文件系统）不阻断启动：接下来的加载会退化到「该模块全用默认值」，
 // 比「配置文件明明在却因为写一个副本而拒绝启动」更合适。
-//
-// database 有多份驱动示例（见 databaseExamples），按顺序取第一份存在的：
-// 默认是 sqlite 那份，与「未指定驱动即 SQLite」一致。
 func ensureFromExample(dir, module string) error {
 	dst := filepath.Join(dir, module+".yml")
 	if _, err := os.Stat(dst); err == nil {
 		return nil
 	}
-
-	for _, name := range exampleFiles(module) {
-		src := filepath.Join(dir, name)
-		data, err := os.ReadFile(src)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return fmt.Errorf("读取配置示例 %s: %w", src, err)
+	src := filepath.Join(dir, module+".yml.example")
+	data, err := os.ReadFile(src)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-		if err := os.WriteFile(dst, data, 0o644); err != nil {
-			return fmt.Errorf("从示例生成配置 %s: %w", dst, err)
-		}
-		return nil
+		return fmt.Errorf("读取配置示例 %s: %w", src, err)
+	}
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return fmt.Errorf("从示例生成配置 %s: %w", dst, err)
 	}
 	return nil
 }

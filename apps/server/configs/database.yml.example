@@ -1,0 +1,69 @@
+# database 段：数据库连接配置。
+#
+# 本文件只负责 database 模块；首次启动会以它为准生成 configs/database.yml（不入库）。
+# 改动请改生成出来的 database.yml，不要改这份示例：示例与代码一起评审。
+#
+# ─── 支持的驱动 ────────────────────────────────────────────────────────────
+#   driver: sqlite    （默认）单文件数据库，零依赖；dsn 留空时用 data/app.db 并开 WAL
+#   driver: postgres  连接 PostgreSQL；默认端口 5432
+#   driver: mysql     连接 MySQL；默认端口 3306
+#
+# 两种写法二选一，不要混用：
+#   1) 直接给 dsn —— 非空时 host/port/user/password/name/params 全部被忽略；
+#   2) 拆成 host/port/user/password/name + params —— 推荐，换库通常只改 driver，
+#      连接串由代码按驱动拼装（含各驱动的安全默认值，如 postgres 的 sslmode 检查）。
+#
+# 换库时只改 driver 与连接字段即可，业务代码零改动。
+# 注意：环境变量优先于本文件，APP_DATABASE_DRIVER=postgres 会覆盖这里的 driver；
+# 但 params 是 map，没有环境变量出口，只能在本文件里改。
+
+database:
+  # sqlite | postgres | mysql。取值非法会在启动时报错并点名该字段。
+  driver: sqlite
+
+  # ─── 连接方式一：显式连接串（非空即生效，下面拆分字段全部忽略）─────────────
+  # SQLite：
+  #   dsn: "file:./data/app.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+  # PostgreSQL：
+  #   dsn: "postgres://app:app@127.0.0.1:5432/app?sslmode=disable"
+  # MySQL（必须自带 charset / parseTime / loc）：
+  #   dsn: "app:app@tcp(127.0.0.1:3306)/app?charset=utf8mb4&parseTime=True&loc=Local"
+  dsn: ""
+
+  # ─── 连接方式二：拆分字段（dsn 为空时生效）─────────────────────────────────
+  # SQLite 忽略 host/port/user/password/name，只认 dsn 或默认的 data/app.db。
+  host: ""
+  # 0 表示按驱动取默认端口（postgres 5432、mysql 3306、sqlite 不适用）。
+  port: 0
+  user: ""
+  password: ""
+  # 数据库名（SQLite 用 dsn 里的文件路径，本字段不生效）。
+  # 本地容器（task dev -- --db=pg|mysql）里库名 / 用户 / 密码都是 app。
+  name: ""
+
+  # 附加连接参数，按驱动解释：
+  #   postgres：拼成 key=value 追加到连接串。本地容器没有证书，开发用
+  #             sslmode: disable；app.env=prod 时缺少 sslmode 会拒绝启动，
+  #             生产请显式写 require 一类取值。时区常用 TimeZone: Asia/Shanghai。
+  #   mysql：拼成 query 追加到连接串。charset / parseTime / loc / clientFoundRows
+  #          已由代码补上，这里只写需要覆盖或额外增加的项（同名会覆盖默认值）。
+  #   sqlite：忽略。
+  # 示例（取消注释并按需改）：
+  #   postgres:
+  #     sslmode: disable
+  #     TimeZone: Asia/Shanghai
+  #   mysql:
+  #     timeout: 5s
+  params: {}
+
+  # ─── 连接池与启动行为 ──────────────────────────────────────────────────────
+  max_open: 8
+  max_idle: 4
+  # 连接寿命（秒）；0 表示取默认值，负数会被拒绝启动。
+  max_lifetime: 0
+  # 启动即同步表结构；生产建议改为显式迁移脚本。
+  auto_migrate: true
+  # 首次启动写入 app.seed_admin_* 账号；生产必须为 false，否则 Validate 拒绝启动。
+  seed: true
+  # silent | error | warn | info，默认 warn（只打慢查询与错误）。
+  log_level: warn

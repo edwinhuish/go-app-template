@@ -82,7 +82,7 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 │   ├── server/                   Go 服务
 │   │   ├── AGENTS.md             后端规范正本（只此一份）
 │   │   ├── cmd/server/           入口：解析参数 → 装配 → 启停
-│   │   ├── configs/              分模块配置示例（app/http/cache/jwt/log 各一份，database 按驱动分三份 *.yml.example）
+│   │   ├── configs/              分模块配置示例（app/http/database/cache/jwt/log 各一份 *.yml.example）
 │   │   ├── internal/
 │   │   │   ├── bootstrap/        依赖装配、种子数据
 │   │   │   ├── config/           配置加载（viper 多模块 yaml + godotenv，环境变量以 app.name 为前缀）
@@ -142,9 +142,8 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 由后端 `dev` 的 `--db=pg` / `--db=mysql` 负责启动，根目录不再有统一的 `infra:up` / `infra:down`
 ——哪个端需要什么容器，由那个端的 dev 命令自己管。
 
-切换只改配置，不改代码。后端配置**按模块拆分**在 `apps/server/configs/`（`app/http/cache/jwt/log` 各一份，
-`database` 按驱动拆成 `database.sqlite/postgres/mysql.yml.example` 三份），
-仓库只提交 `*.yml.example`，首次启动自动生成 `*.yml`。环境差异走 `apps/server/.env` 或环境变量：
+切换只改配置，不改代码。后端配置**按模块拆分**在 `apps/server/configs/`（`app/http/database/cache/jwt/log`
+各一份），仓库只提交 `*.yml.example`，首次启动自动生成 `*.yml`。环境差异走 `apps/server/.env` 或环境变量：
 
 ```bash
 APP_DATABASE_DRIVER=postgres APP_DATABASE_HOST=127.0.0.1 APP_DATABASE_USER=app \
@@ -153,12 +152,8 @@ APP_CACHE_DRIVER=redis APP_CACHE_REDIS_ADDR=127.0.0.1:6379 \
 task -d apps/server run
 ```
 
-换成 PostgreSQL / MySQL 也可以直接复制对应的驱动示例，字段名一致，差异只在取值：
-
-```bash
-cp apps/server/configs/database.postgres.yml.example apps/server/configs/database.yml
-cp apps/server/configs/database.mysql.yml.example    apps/server/configs/database.yml
-```
+`database.yml.example` 里用注释写清了 SQLite / PostgreSQL / MySQL 三种驱动的差异
+（dsn 写法和 `params` 里的 `sslmode`、`TimeZone`、`charset` 等），换库时改 `driver` 与连接字段即可。
 
 优先级（从高到低）：环境变量 > `apps/server/.env` > `configs/<模块>.yml` > 内置默认值。
 变量名 = **`app.name` 转大写** + `_` + yaml 路径（`app` 段并进前缀，
@@ -403,7 +398,7 @@ Vite 的 proxy target，二选一，不要两边都改）。
    |---|---|---|
    | 监听端口 | `configs/http.yml`（或 `http.yml.example` 默认值） | 与前端 `vite.config.ts` 的 proxy target 对上，默认 8080 |
    | 环境变量前缀 | `internal/config` 或构建期 `ENV_PREFIX` | 换了前缀要同步本文「存储」一节的环境变量示例与 `apps/server/AGENTS.md` 第 6 节（配置与密钥） |
-   | 配置目录与文件名 | `configs/*.yml.example`（模块文件名；database 另有 `database.<驱动>.yml.example`） | 本文、`.gitignore` 的 `apps/server/configs/*.yml`、Taskfile 的 `CONFIG_DIR` 都引用这个名字，换名要一起改 |
+   | 配置目录与文件名 | `configs/*.yml.example`（模块文件名） | 本文、`.gitignore` 的 `apps/server/configs/*.yml`、Taskfile 的 `CONFIG_DIR` 都引用这个名字，换名要一起改 |
    | 数据目录 | `data/` | 默认 SQLite 与缓存快照落在这里，`.gitignore` 已忽略同名的 `data/` |
    | 二进制名 | Taskfile 的 `APP_NAME`、`Dockerfile`、`.github/workflows/release.yml` 的 `APP_NAME` | 本文 `-version` 示例与 `docker build` 引用它 |
    | 热重载配置 | `.air.toml` 与 Taskfile 的 `AIR_CONFIG` | `task dev` 派发的 `dev` 任务走 `air -c .air.toml`；新工程不用 air 就改 `dev` 任务，别让根 `task dev` 直接挂掉 |
