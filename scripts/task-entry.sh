@@ -58,9 +58,12 @@ projects() {
 
 # 取子项目的任务列表。Taskfile 本身有问题时直接失败——静默当成「没定义这个任务」
 # 会让人以为这个端被跳过了，实际是它坏了。
+#
+# 必须带 --color=false：Task 在管道里也默认给任务名加 ANSI 转义（`* \x1b[32mlint\x1b[0m:`），
+# pick_task 的 `^\* lint:` 就会永久匹配不上，全量命令被静默跳过——比报错更坏，因为看起来一切正常。
 project_tasks() {
   local out
-  if ! out="$(task -d "$APPS/$1" --list-all 2>&1)"; then
+  if ! out="$(task -d "$APPS/$1" --list-all --color=false 2>&1)"; then
     printf '✗ 读取 apps/%s 的任务列表失败：\n%s\n' "$1" "$out" >&2
     return 1
   fi
