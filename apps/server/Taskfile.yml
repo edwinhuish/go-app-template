@@ -16,7 +16,7 @@ vars:
   # staticcheck 只用 go run 拉，不进 go.mod：它是检查工具，不是运行时依赖。
   STATICCHECK_VERSION: v0.8.2
   # 本端要用到的容器都在本目录里定义：容器属于本端的开发环境，不放在仓库根。
-  COMPOSE_FILE: deployments/docker-compose.yml
+  COMPOSE_FILE: docker-compose.dev.yml
   # 版本号正本是仓库根目录的 VERSION.txt，构建期注入：
   # 产物因此能在任何目录用 -version 自证。命令行 task build APP_VERSION=1.2.3 可覆盖。
   #
@@ -117,7 +117,7 @@ tasks:
 
           # 先把容器的事办完：--down 只停容器，不启动服务。
           if [ "$down" = true ]; then
-            docker compose -f {{.COMPOSE_FILE}} --profile mysql down
+            docker compose -f {{.COMPOSE_FILE}} down
             exit 0
           fi
 
@@ -129,7 +129,7 @@ tasks:
               ;;
             mysql)
               config=configs/config.mysql.yaml
-              docker compose -f {{.COMPOSE_FILE}} --profile mysql up -d --wait mysql redis
+              docker compose -f {{.COMPOSE_FILE}} up -d --wait mysql redis
               ;;
           esac
 

@@ -26,7 +26,7 @@
   其余任务不读参数）。参数值本身写错（如 `--db=oracle`）仍然报错——那是本端自己的开关。
   `run`、`tidy`、`tool:air` 只在本地使用（`task -d apps/server <任务>` 或 `task server:<任务>`）。
   改名前先确认调用方。
-- 本端开发环境需要的容器由本端自己负责：编排文件是 `deployments/docker-compose.yml`，
+- 本端开发环境需要的容器由本端自己负责：编排文件是本目录根的 `docker-compose.dev.yml`，
   由 `dev -- --db=pg` / `dev -- --db=mysql` 在使用前拉起。不要指望仓库根去启动容器。
 
 ## 1. 对外接口约定

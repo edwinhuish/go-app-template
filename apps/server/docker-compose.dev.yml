@@ -1,4 +1,4 @@
-# 后端开发环境需要的容器：PostgreSQL + Redis（MySQL 用 profile 按需启动）。
+# 后端开发环境需要的容器：PostgreSQL + MySQL + Redis。
 #
 # 这份文件属于本端的开发环境，放在本目录里：换了数据库的开发方式由本端自己负责，
 # 不依赖仓库根再维护一份基础设施编排。
@@ -35,7 +35,6 @@ services:
     image: mysql:8.4
     container_name: app-mysql
     restart: unless-stopped
-    profiles: ['mysql']
     environment:
       MYSQL_ROOT_PASSWORD: root123
       MYSQL_DATABASE: app
