@@ -29,11 +29,15 @@ import (
 //
 // 刻意不给 Data 加 omitempty：它可能是切片，encoding/json 会把空切片省略掉，
 // 与「list 永远是 [] 而不是 null」的约定冲突。失败响应没有 data，那是另一个结构。
+//
+// RequestID 不加 omitempty：契约说「所有接口只有一种形状」，成功体与失败体都带
+// request_id。虽然 RequestID 中间件正常总会写入，但字段留成可缺省就等于让契约
+// 比实现更严——两种响应体的差异只该是「有没有 data」，不该多一处。
 type envelope struct {
 	Code      int    `json:"code"`
 	Message   string `json:"message"`
 	Data      any    `json:"data"`
-	RequestID string `json:"request_id,omitempty"`
+	RequestID string `json:"request_id"`
 }
 
 // serialize 是交给 Fuego 的序列化钩子（fuego.WithSerializer）：
@@ -105,7 +109,8 @@ func successEnvelope(data *openapi3.SchemaRef) *openapi3.SchemaRef {
 	obj := openapi3.NewObjectSchema().
 		WithProperty("code", described(openapi3.NewIntegerSchema(), "业务码，0 表示成功")).
 		WithProperty("message", described(openapi3.NewStringSchema(), "给人看的文案，成功时恒为 ok")).
-		WithRequired([]string{"code", "message", "data"})
+		WithProperty("request_id", described(openapi3.NewStringSchema(), "与响应头 X-Request-ID 一致，排查问题时让用户报这个值")).
+		WithRequired([]string{"code", "message", "data", "request_id"})
 	obj.Properties["data"] = data
 	return &openapi3.SchemaRef{Value: obj}
 }
