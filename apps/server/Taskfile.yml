@@ -135,8 +135,9 @@ tasks:
             exit 0
           fi
 
-          # --db 现在只负责拉起容器；连哪个库由环境变量 / .env 决定
-          # （见 configs/database.yml.example 里的换库说明），不再切换整份配置文件。
+          # --db 现在只负责拉起容器；连哪个库由 configs/database.yml 决定
+          # （三份驱动示例见 configs/database.*.yml.example，复制对应的那份覆盖即可），
+          # 不改代码、也不切换整份环境配置。
           case "$db" in
             pg)
               docker compose -f {{.COMPOSE_FILE}} up -d --wait postgres redis

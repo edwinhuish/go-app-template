@@ -1,0 +1,37 @@
+# database 段：数据库连接配置（PostgreSQL）。
+#
+# 换库时把本文件复制成 configs/database.yml（不入库）：
+#   cp configs/database.postgres.yml.example configs/database.yml
+# 本地容器由 task dev -- --db=pg 拉起（见 docker-compose.dev.yml），
+# 容器里的库名 / 用户 / 密码都是 app。
+#
+# 两种写法二选一：
+#   1. 直接给 dsn（非空时忽略下面所有拆分字段）；
+#   2. 拆成 host/port/user/password/name + params（推荐：换库只改 driver）。
+database:
+  driver: postgres
+  # 显式连接串示例（给托管数据库的特殊参数时用）：
+  # dsn: "postgres://app:app@127.0.0.1:5432/app?sslmode=disable"
+  dsn: ""
+  host: 127.0.0.1
+  # 0 表示按驱动取默认端口（postgres 为 5432）。
+  port: 5432
+  user: app
+  password: app
+  name: app
+  # postgres 拼成 key=value 追加到连接串。
+  # 本地容器没有证书，开发环境用 disable；生产必须显式声明（如 require），
+  # app.env=prod 时缺少 sslmode 会拒绝启动。
+  params:
+    sslmode: disable
+    TimeZone: Asia/Shanghai
+  max_open: 8
+  max_idle: 4
+  # 连接寿命（秒）；0 表示取默认值，负数会被拒绝启动。
+  max_lifetime: 0
+  # 启动即同步表结构；生产建议改为显式迁移脚本。
+  auto_migrate: true
+  # 首次启动写入 app.seed_admin_* 账号；生产必须为 false。
+  seed: true
+  # silent | error | warn | info，默认 warn（只打慢查询与错误）。
+  log_level: warn
