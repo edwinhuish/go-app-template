@@ -22,9 +22,8 @@ import (
 
 const (
 	sessionKeyPrefix = "session:"
-	loginFailPrefix  = "login_fail:"
-	// loginFailWindow 是登录失败计数的滑动窗口。
-	loginFailWindow = 15 * time.Minute
+	// loginFailPrefix 是登录失败计数的键前缀；窗口长度由 AuthConfig.LoginFailWindow 决定。
+	loginFailPrefix = "login_fail:"
 	// loginFailResetAttempts 是登录成功后清理失败计数的尝试次数（含首次）。
 	loginFailResetAttempts = 2
 )
@@ -54,6 +53,9 @@ type AuthConfig struct {
 	Expire time.Duration
 	// MaxLoginFail 是触发锁定的连续失败次数，<=0 时取 5。
 	MaxLoginFail int
+	// LoginFailWindow 是失败计数窗口，<=0 时取 15 分钟。与 MaxLoginFail 一起构成
+	// 对外可见的锁定策略，所以两者都从配置注入，不在服务内部写死。
+	LoginFailWindow time.Duration
 }
 
 // AuthService 定义登录、登出、令牌校验。
@@ -90,6 +92,9 @@ func NewAuthService(
 	}
 	if cfg.MaxLoginFail <= 0 {
 		cfg.MaxLoginFail = 5
+	}
+	if cfg.LoginFailWindow <= 0 {
+		cfg.LoginFailWindow = 15 * time.Minute
 	}
 
 	s := &authService{users: users, sessions: sessions, cfg: cfg, log: slog.Default()}
@@ -294,7 +299,7 @@ func (s *authService) Verify(ctx context.Context, token string) (*ctxs.Principal
 
 // markLoginFail 记一次失败并返回累计次数（读不出累计值时返回 0）。
 func (s *authService) markLoginFail(ctx context.Context, key string) int64 {
-	n, err := s.sessions.Incr(ctx, key, loginFailWindow)
+	n, err := s.sessions.Incr(ctx, key, s.cfg.LoginFailWindow)
 	if err != nil {
 		s.log.Warn("记录登录失败次数出错", "key", key, "err", err)
 		return 0

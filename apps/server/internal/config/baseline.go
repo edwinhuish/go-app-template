@@ -59,6 +59,12 @@ jwt:
   secret: ""
   # 令牌有效期（小时），必须大于 0。对应 JWT_EXPIRE。
   expire: 24
+  # 触发账号锁定的连续失败次数（0 表示取默认 5）。对应 JWT_MAX_LOGIN_FAIL。
+  # 与 login_fail_window 一起构成对外可见的锁定策略（契约 3.1 节），改这里等于改行为。
+  max_login_fail: 5
+  # 登录失败计数窗口（分钟，0 表示取默认 15）。对应 JWT_LOGIN_FAIL_WINDOW。
+  # 窗口内失败达到 max_login_fail 后，该用户名一律 40301；登录成功清零。
+  login_fail_window: 15
 `
 
 const databaseBaseline = `# database 段：数据库连接配置。本文件只负责 database 模块（仓库基线，差异写 .env）。

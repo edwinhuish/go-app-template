@@ -157,6 +157,13 @@ type MemoryConfig struct {
 type JWT struct {
 	Secret string `yaml:"secret"`
 	Expire int    `yaml:"expire"` // 小时
+	// MaxLoginFail 是触发账号锁定的连续失败次数，<=0 时取 5。
+	// 与 login_fail_window 一起构成锁定策略：两者都是对外行为（契约 3.1 节），
+	// 所以必须可配置而不是散落在装配处的字面量。
+	MaxLoginFail int `yaml:"max_login_fail"`
+	// LoginFailWindow 是登录失败计数的窗口（分钟），<=0 时取 15。
+	// 锁定期间一律 40301；登录成功清零。
+	LoginFailWindow int `yaml:"login_fail_window"` // 分钟
 }
 
 // Log 是日志配置。
@@ -240,6 +247,12 @@ func (c *Config) applyDefaults() {
 
 	if c.JWT.Expire == 0 {
 		c.JWT.Expire = 24
+	}
+	if c.JWT.MaxLoginFail == 0 {
+		c.JWT.MaxLoginFail = 5
+	}
+	if c.JWT.LoginFailWindow == 0 {
+		c.JWT.LoginFailWindow = 15
 	}
 	if c.Log.Level == "" {
 		c.Log.Level = "info"
@@ -342,6 +355,12 @@ func (c *Config) Validate() error {
 	}
 	if c.JWT.Expire <= 0 {
 		return fmt.Errorf("jwt.expire 必须大于 0（单位小时）")
+	}
+	if c.JWT.MaxLoginFail < 0 {
+		return fmt.Errorf("jwt.max_login_fail 不能为负（0 表示取默认值 5）")
+	}
+	if c.JWT.LoginFailWindow < 0 {
+		return fmt.Errorf("jwt.login_fail_window 不能为负（0 表示取默认值 15，单位分钟）")
 	}
 	if c.HTTP.ShutdownTimeout <= 0 {
 		return fmt.Errorf("http.shutdown_timeout 必须大于 0（单位秒）")
@@ -514,6 +533,11 @@ func (c *Config) ShutdownDuration() time.Duration {
 // ExpireDuration 返回令牌有效期。
 func (j JWT) ExpireDuration() time.Duration {
 	return time.Duration(j.Expire) * time.Hour
+}
+
+// LoginFailWindowDuration 返回登录失败计数窗口。
+func (j JWT) LoginFailWindowDuration() time.Duration {
+	return time.Duration(j.LoginFailWindow) * time.Minute
 }
 
 // PersistEnabled 判断内存缓存是否落盘。

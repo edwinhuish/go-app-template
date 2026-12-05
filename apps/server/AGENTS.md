@@ -268,7 +268,7 @@ handler ──> service ──> repository ──> model
 | `configs/http.yml` | `http.*` |
 | `configs/database.yml` | `database.*`（三种驱动的差异写在注释里：dsn 示例、`params` 语义、端口默认值） |
 | `configs/cache.yml` | `cache.*` |
-| `configs/jwt.yml` | `jwt.*`（`secret` 刻意留空，可用密钥不入库） |
+| `configs/jwt.yml` | `jwt.*`（`secret` 刻意留空，可用密钥不入库；`max_login_fail` / `login_fail_window` 决定账号锁定策略，默认 5 次 / 15 分钟，是契约 3.1 节的行为，改动即改对外行为） |
 | `configs/log.yml` | `log.*` |
 
 `database` 保持**一份文件**：三种驱动的键名一致（`driver/dsn/host/port/user/password/name/params`），

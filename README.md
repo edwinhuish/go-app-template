@@ -165,7 +165,8 @@ task -d apps/server run
 
 配置结构体里的每个叶子字段都能覆盖，不必先在 yaml 里写出来；列表用逗号分隔，map 用
 `DATABASE_PARAMS="k=v,k2=v2"`，空值视为未设置，取值非法会拒绝启动。本地 JWT 密钥在 `.env` 里设
-`JWT_SECRET`（基线 `configs/jwt.yml` 的 `secret` 留空）。
+`JWT_SECRET`（基线 `configs/jwt.yml` 的 `secret` 留空）。账号锁定策略也走同一套环境变量：
+`JWT_MAX_LOGIN_FAIL`（默认 5 次）、`JWT_LOGIN_FAIL_WINDOW`（默认 15 分钟）。
 
 ## 命令
 

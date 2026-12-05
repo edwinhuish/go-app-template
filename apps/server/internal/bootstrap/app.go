@@ -81,9 +81,10 @@ func New(cfg *config.Config, version string) (*App, error) {
 
 	// ---- 业务层 ----
 	authSvc := service.NewAuthService(userRepo, c, service.AuthConfig{
-		Secret:       cfg.JWT.Secret,
-		Expire:       cfg.JWT.ExpireDuration(),
-		MaxLoginFail: 5,
+		Secret:          cfg.JWT.Secret,
+		Expire:          cfg.JWT.ExpireDuration(),
+		MaxLoginFail:    cfg.JWT.MaxLoginFail,
+		LoginFailWindow: cfg.JWT.LoginFailWindowDuration(),
 	}, service.WithAuthLogger(log))
 
 	noteSvc := service.NewNoteService(noteRepo, service.WithNoteLogger(log))
