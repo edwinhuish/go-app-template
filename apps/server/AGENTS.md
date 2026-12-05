@@ -235,79 +235,78 @@ handler ──> service ──> repository ──> model
 
 ## 6. 配置与密钥
 
-加载库：`viper`（类型安全读取多份 yaml）+ `godotenv`（读 `.env`），入口是 `internal/config.Load(dir, prefix)`，
-`cmd/server` 用 `-config-dir` 指定目录（默认 `configs`）。
+加载库：`viper`（类型安全读取 yaml）+ `godotenv`（读 `.env`），入口是 `internal/config.Load(dir, prefix)`。
+`cmd/server` 用 `-config-dir` 指定**查找基准目录**（默认 `.`，即进程当前目录）。
 
-**配置按模块拆分**，`configs/` 下每份只管一个模块：
+**加载源三选一，按以下顺序命中即停**：
+
+1. 单文件 `./configs.yml`（或 `configs.yaml`）；
+2. 目录 `./configs/`（内含任意 `*.yml`），按模块拆分加载；
+3. 都没有 → 在 `./configs/` 下**按基线生成** 6 个模块文件，再按 2 加载。
+
+**配置按模块拆分**，每份只管一个模块（仓库**直接入库这些 `.yml`**，不再有 `.example`）：
 
 | 文件 | 模块 |
 |---|---|
-| `app.yml.example` | `app.*`（name / env / seed_admin_*） |
-| `http.yml.example` | `http.*` |
-| `database.yml.example` | `database.*`（三种驱动的差异写在注释里：dsn 示例、`params` 语义、端口默认值） |
-| `cache.yml.example` | `cache.*` |
-| `jwt.yml.example` | `jwt.*` |
-| `log.yml.example` | `log.*` |
+| `configs/app.yml` | `app.*`（name / env / seed_admin_*） |
+| `configs/http.yml` | `http.*` |
+| `configs/database.yml` | `database.*`（三种驱动的差异写在注释里：dsn 示例、`params` 语义、端口默认值） |
+| `configs/cache.yml` | `cache.*` |
+| `configs/jwt.yml` | `jwt.*`（`secret` 刻意留空，可用密钥不入库） |
+| `configs/log.yml` | `log.*` |
 
-`database` 保持**一份示例**：三种驱动的键名一致（`driver/dsn/host/port/user/password/name/params`），
-差异只在取值，示例文件用注释分区写清 SQLite / PostgreSQL / MySQL 各给什么
-（`sslmode`、`TimeZone`、`charset` 等）。换库通常只改 `driver` 与连接字段，业务代码零改动；
-`params` 是 map，没有环境变量出口，只能改 `database.yml`。
+`database` 保持**一份文件**：三种驱动的键名一致（`driver/dsn/host/port/user/password/name/params`），
+差异只在取值，文件用注释分区写清 SQLite / PostgreSQL / MySQL 各给什么
+（`sslmode`、`TimeZone`、`charset` 等）。换库通常只改 `driver` 与连接字段，业务代码零改动。
 
-仓库**只提交 `*.yml.example`**；运行用的 `*.yml` 由程序在首次启动时从同名示例复制生成（已进
-`.gitignore`）。要改默认值就改生成出来的 `*.yml`，不要改示例文件——示例是与代码一起评审的样板。
-dev / prod 等环境差异**一律走 `.env` 与环境变量**，不再维护整份环境配置。
+仓库里的 `configs/*.yml` 是**开箱即用的基线**；本地/环境差异**一律写进 `apps/server/.env` 或环境变量**，
+**不要改基线文件**（改了会污染仓库，下次拉代码就冲突）。程序自动生成的是同一份内容
+（代码里 `internal/config/baseline.go` 有对应常量，`TestBaselineMatchesRepo` 钉住两者一致）——
+所以「仓库里的基线」和「本地生成的」永远不打架。
 
-优先级**从高到低**：
+环境变量优先级**从高到低**：
 
 ```
-环境变量  >  项目根目录 .env（apps/server/.env）  >  configs/<模块>.yml  >  内置默认值
+真实环境变量（可带 ENV_PREFIX 前缀）  >  apps/server/.env  >  configs/*.yml（或 configs.yml）  >  内置默认值
 ```
 
-环境变量前缀：默认取自 `app.name`（见下表推导规则）；也可在**构建期**指定自定义前缀：
+**变量默认无前缀**，名字就是配置路径（`app` 段并成 `APP_`）：`app.env` → `APP_ENV`，
+`http.addr` → `HTTP_ADDR`，`database.dsn` → `DATABASE_DSN`，`cache.memory.save_interval` → `CACHE_MEMORY_SAVE_INTERVAL`。
+
+**前缀只作用于真实环境变量**，`.env` 永远按裸名读取。构建期可加前缀（同一台机器跑多套服务时隔离变量）：
 
 ```bash
-task build ENV_PREFIX=ORDERS                  # 产物读 ORDERS_*，仍未覆盖 app.name 的默认推导
+task build ENV_PREFIX=ORDERS                  # 真实环境变量读 ORDERS_HTTP_ADDR；.env 仍是 HTTP_ADDR
 go build -ldflags "-X main.envPrefix=ORDERS" ./cmd/server
 ```
 
-`-X main.envPrefix` 注入的值优先于 `app.name` 推导；留空则回落到推导值。
+带前缀的真实环境变量优先，缺失时回退真实环境变量的裸名；`.env` 只认裸名（所以换前缀无需重写 `.env`）。
+`app.name` 只是业务标识（日志、默认缓存前缀），**不再推导前缀**，可被 `APP_NAME` 覆盖。
 
-变量名由字段的 yaml 路径推导，**不需要单独登记**：前缀（转大写 + `_`，非 ASCII
-字母数字换成下划线），后面接路径，层级与键名统一用下划线、`app` 段并进前缀。例：
-
-| 前缀来源 | `http.addr` | `database.dsn` | `cache.memory.save_interval` |
-|---|---|---|---|
-| `app.name=app` 或 `envPrefix=APP` | `APP_HTTP_ADDR` | `APP_DATABASE_DSN` | `APP_CACHE_MEMORY_SAVE_INTERVAL` |
-| `app.name=orders` 或 `envPrefix=ORDERS` | `ORDERS_HTTP_ADDR` | `ORDERS_DATABASE_DSN` | `ORDERS_CACHE_MEMORY_SAVE_INTERVAL` |
-| `app.name=app-server` 或 `envPrefix=APP_SERVER` | `APP_SERVER_HTTP_ADDR` | `APP_SERVER_DATABASE_DSN` | `APP_SERVER_CACHE_MEMORY_SAVE_INTERVAL` |
-
-前缀随项目名走，同一个模板跑两套服务时两套变量互不覆盖。**`app.name` 自己不能被环境变量改**：
-它决定前缀，再让它走环境变量就成了自指。加一个字段就自动多一个变量。
-
-- 列表用逗号分隔，自动去首尾空格与空项：`APP_HTTP_CORS_ORIGINS="https://a,https://b"`。
+- 列表用逗号分隔，自动去首尾空格与空项：`HTTP_CORS_ORIGINS="https://a,https://b"`。
+- `database.params`（map）用 `DATABASE_PARAMS="sslmode=require,TimeZone=UTC"` 覆盖（key=value，逗号分隔）。
 - 空字符串视为「未设置」，保持下一级的值——`VAR=${VAR}` 展开成空串不会把生产密钥清空。
-- `.env` 不覆盖已存在的真实环境变量（`godotenv` 的默认行为），因此环境变量天然压过 `.env`。
-- 取值非法（`APP_HTTP_SHUTDOWN_TIMEOUT=abc`）直接拒绝启动，并点名是哪个变量。
-- `database.params` 这类 map 没有环境变量出口，改它们请直接改配置文件（`database.yml`）。
-- 配置目录不存在直接报错；某个模块的 `.yml` 与所有 `.example` 都不存在时该模块全走内置默认值，不报错。
+- `.env` 不覆盖已存在的真实环境变量（`godotenv` 的默认行为），因此真实环境变量天然压过 `.env`。
+- 取值非法（`HTTP_SHUTDOWN_TIMEOUT=abc`）直接拒绝启动，并点名是哪个变量。
+- 配置目录里的模块 `.yml` 缺失时该模块全走内置默认值，不报错；三者都没有则自动生成基线后再加载。
 
 | 项 | 默认 | 说明 |
 |---|---|---|
 | `http.addr` | `:8080` | 监听地址；消费方连的就是这个端口 |
 | `http.cors_origins` | 本地 `5173` 两个来源 | 跨域白名单；**生产必须非空**，空名单的语义是允许任意来源，`Validate` 会拒绝启动 |
 | `app.seed_admin_*` | `admin` / `admin123` | 仅在 `database.seed: true` 时建号，上线前必须改 |
-| `database.auto_migrate` | `database.yml.example` 里为 `true` | 启动即同步表结构；生产建议改显式迁移（代码零值是 `false`，需显式开启） |
-| `database.driver` | `sqlite` | 也可 `postgres` / `mysql`；三份驱动示例见上表 |
+| `database.auto_migrate` | 基线里为 `true` | 启动即同步表结构；生产建议改显式迁移（代码零值是 `false`，需显式开启） |
+| `database.driver` | `sqlite` | 也可 `postgres` / `mysql`；三种驱动见上表 |
 | `cache.driver` | `memory`（落盘 `data/cache.snapshot`） | 也可 `redis`；`fallback_to_memory` 生产应为 false |
-| `jwt.secret` | 开发用固定串 | 生产必须用 `APP_JWT_SECRET` 注入 32 位以上随机串 |
+| `jwt.secret` | 基线留空 | 本地 `.env` 里设 `JWT_SECRET`；生产必须 32 位以上随机串（空则启动报错并指向 `.env`） |
 | `log.level` / `log.format` | `info` / `text` | 生产建议 json |
 - 密码、JWT 密钥、DSN 生产一律走环境变量，不进仓库。
 - 启动期就校验（`config.Validate`）：驱动名、必填项、生产环境的密钥长度、seed 开关、
   `cors_origins` 非空，以及几个时长/间隔不能为负（负值会在 `time.NewTicker` 里 panic）。
   失败就退出，而不是等到第一个请求才 500。
-- 新增配置项要同时改：结构体字段（带 `yaml` tag）+ 默认值 + 校验 + **对应模块的 `.yml.example`** + 本节表格；
-  `database` 的新字段要三份驱动示例一起加（`database.*.yml.example`）。
+- 新增配置项要同时改：结构体字段（带 `yaml` tag）+ 默认值 + 校验 + **对应模块的 `configs/<模块>.yml`**
+  + `internal/config/baseline.go` 里的同名常量（两处由 `TestBaselineMatchesRepo` 钉住）+ 本节表格；
+  `database` 的新字段在同一份 `database.yml` 里补注释即可。
   只加结构体字段等于给了个零值。环境变量出口由 `yaml` tag 自动推导，不用再登记一次——但 tag 写错，变量名就会跟着错。
 
 ## 7. 注释与命名

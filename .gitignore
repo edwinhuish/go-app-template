@@ -24,9 +24,8 @@ data/
 .env
 .env.*
 !.env.example
-# 后端配置按模块拆分：仓库只提交 *.yml.example，运行用的 *.yml 由程序首次启动生成。
-apps/server/configs/*.yml
-!apps/server/configs/*.yml.example
+# 后端配置基线是入库的正常 .yml；程序仅在缺失时按基线生成，生成物同样是 .yml，
+# 因此不再忽略 configs/*.yml——被改脏了用 git diff 能一眼看到，比「隐藏起来」更好查。
 
 # logs
 logs/

@@ -12,16 +12,20 @@ import (
 func writeModules(t *testing.T, modules map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
+	confDir := filepath.Join(dir, "configs")
+	if err := os.MkdirAll(confDir, 0o755); err != nil {
+		t.Fatalf("创建配置目录: %v", err)
+	}
 	for name, content := range modules {
-		writeModuleFile(t, dir, name, content)
+		writeModuleFile(t, confDir, name, content)
 	}
 	return dir
 }
 
+// writeModuleFile 在 dir 下写 <name>.yml（保证 dir 看起来像模块目录）。
 func writeModuleFile(t *testing.T, dir, name, content string) {
 	t.Helper()
-	path := filepath.Join(dir, name+".yml")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name+".yml"), []byte(content), 0o600); err != nil {
 		t.Fatalf("写入 %s.yml: %v", name, err)
 	}
 }
@@ -55,15 +59,15 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
-// TestLoadEnvOverride 验证环境变量优先级高于配置文件。
+// TestLoadEnvOverride 验证环境变量（裸名）优先级高于配置文件。
 func TestLoadEnvOverride(t *testing.T) {
 	dir := writeModules(t, map[string]string{
 		"http": "http:\n  addr: \":9000\"\n",
 		"jwt":  "jwt:\n  secret: from-file\n",
 	})
 
-	t.Setenv("APP_HTTP_ADDR", ":18080")
-	t.Setenv("APP_LOG_LEVEL", "debug")
+	t.Setenv("HTTP_ADDR", ":18080")
+	t.Setenv("LOG_LEVEL", "debug")
 
 	cfg, err := Load(dir, "")
 	if err != nil {
@@ -78,11 +82,55 @@ func TestLoadEnvOverride(t *testing.T) {
 	}
 }
 
-// TestLoadMissingDirFails：目录不存在要给明确错误，而不是安静地用默认值。
-func TestLoadMissingDirFails(t *testing.T) {
-	_, err := Load(filepath.Join(t.TempDir(), "no-such-dir"), "")
-	if err == nil || !strings.Contains(err.Error(), "配置目录") {
-		t.Fatalf("err = %v，期望提示配置目录不存在", err)
+// TestLoadSingleFileWins：放了 configs.yml 就走单文件，且不再看 configs/ 目录。
+func TestLoadSingleFileWins(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "configs.yml"),
+		[]byte("jwt:\n  secret: from-single\nhttp:\n  addr: \":7000\"\n"), 0o600); err != nil {
+		t.Fatalf("写 configs.yml: %v", err)
+	}
+	// 目录里放一份不同的 http，单文件优先时应被忽略。
+	os.MkdirAll(filepath.Join(dir, "configs"), 0o755)
+	writeModuleFile(t, filepath.Join(dir, "configs"), "http", "http:\n  addr: \":9999\"\n")
+
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if cfg.JWT.Secret != "from-single" {
+		t.Errorf("jwt.secret = %q，期望来自 configs.yml", cfg.JWT.Secret)
+	}
+	if cfg.HTTP.Addr != ":7000" {
+		t.Errorf("http.addr = %q，期望来自 configs.yml 的 :7000", cfg.HTTP.Addr)
+	}
+}
+
+// TestLoadGeneratesBaseline：空目录下自动生成 configs/*.yml 并加载。
+func TestLoadGeneratesBaseline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("JWT_SECRET", strings.Repeat("k", 32))
+
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if cfg.JWT.Secret != strings.Repeat("k", 32) {
+		t.Errorf("jwt.secret = %q，期望来自 JWT_SECRET 覆盖", cfg.JWT.Secret)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "configs", "app.yml")); err != nil {
+		t.Errorf("期望生成 configs/app.yml: %v", err)
+	}
+}
+
+// TestLoadMissingModulesUseDefaults：某个模块缺失不视为错误，全走内置默认值。
+func TestLoadMissingModulesUseDefaults(t *testing.T) {
+	dir := writeModules(t, map[string]string{"jwt": "jwt:\n  secret: test-secret\n"})
+	cfg, err := Load(dir, "")
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if cfg.HTTP.Addr != ":8080" {
+		t.Errorf("http.addr = %q，期望内置默认 :8080", cfg.HTTP.Addr)
 	}
 }
 
@@ -207,7 +255,7 @@ func TestProdGuards(t *testing.T) {
 //
 // 白名单是精确匹配，带空格的项永远命不中，而现象只是浏览器里一句 CORS 报错。
 func TestCORSOriginsNormalized(t *testing.T) {
-	t.Setenv("APP_HTTP_CORS_ORIGINS", " https://a.example.com , ,https://b.example.com ")
+	t.Setenv("HTTP_CORS_ORIGINS", " https://a.example.com , ,https://b.example.com ")
 
 	cfg, err := Load(writeModules(t, map[string]string{"jwt": "jwt:\n  secret: test-secret\n"}), "")
 	if err != nil {
@@ -225,62 +273,49 @@ func TestCORSOriginsNormalized(t *testing.T) {
 	}
 }
 
-// TestExampleTemplatesLoad 守住仓库里的模块示例文件本身能被加载。
+// TestBaselineMatchesRepo 守住「代码里的基线常量」与「仓库里的 configs/*.yml」一致。
 //
-// 示例文件不参与编译，也不会被别的用例读到：新增一条校验/字段之后，最容易漏的就是它们。
-// 每个模块把 <module>.yml.example 复制成 <module>.yml 后单独加载，断言能通过校验；
-// 同时确认 configs/ 下没有多余的示例文件（多出来的不会被任何加载路径读到）。
-func TestExampleTemplatesLoad(t *testing.T) {
-	// 生产需要密钥：示例里留的是开发用固定串，单独加载一个模块时其它模块走默认值。
-	t.Setenv("APP_JWT_SECRET", strings.Repeat("k", 32))
-
-	examples, err := filepath.Glob(filepath.Join("..", "..", "configs", "*.yml.example"))
-	if err != nil {
-		t.Fatalf("枚举示例文件: %v", err)
+// 生成用的是常量、入库的是文件，两处不同步会导致「本地建的目录和仓库拉下来的不一样」，
+// 而且不会有任何编译或测试报错——只有这条比对能发现。
+func TestBaselineMatchesRepo(t *testing.T) {
+	if len(baselineTemplates) != len(moduleFiles) {
+		t.Fatalf("基线常量数量 = %d，期望 %d", len(baselineTemplates), len(moduleFiles))
 	}
-	if len(examples) != len(moduleFiles) {
-		t.Errorf("示例文件数量 = %d，期望 %d（%v）", len(examples), len(moduleFiles), moduleFiles)
-	}
-
 	for _, module := range moduleFiles {
-		example := module + ".yml.example"
-		path := filepath.Join("..", "..", "configs", example)
-		if _, err := os.Stat(path); err != nil {
-			t.Errorf("缺少示例文件 %s: %v", example, err)
+		repoPath := filepath.Join("..", "..", "configs", module+".yml")
+		repo, err := os.ReadFile(repoPath)
+		if err != nil {
+			t.Errorf("读取仓库基线 %s: %v", repoPath, err)
 			continue
 		}
-		t.Run(example, func(t *testing.T) {
+		if string(repo) != baselineTemplates[module] {
+			t.Errorf("configs/%s.yml 与 baselineTemplates[%q] 不一致：请两处同步修改", module, module)
+		}
+	}
+}
+
+// TestExampleTemplatesLoad 守住仓库里的模块基线文件本身能被加载。
+//
+// 基线不参与编译：新增一条校验/字段之后，最容易漏的就是它们。每个模块把
+// configs/<module>.yml 复制进临时目录单独加载，断言能通过校验。
+func TestExampleTemplatesLoad(t *testing.T) {
+	// 基线里 jwt.secret 留空，给个开发用密钥让单独加载能过校验。
+	t.Setenv("JWT_SECRET", strings.Repeat("k", 32))
+
+	for _, module := range moduleFiles {
+		path := filepath.Join("..", "..", "configs", module+".yml")
+		t.Run(module, func(t *testing.T) {
 			dir := t.TempDir()
 			data, err := os.ReadFile(path)
 			if err != nil {
-				t.Fatalf("读取示例: %v", err)
+				t.Fatalf("读取基线: %v", err)
 			}
 			if err := os.WriteFile(filepath.Join(dir, module+".yml"), data, 0o600); err != nil {
 				t.Fatalf("写临时配置: %v", err)
 			}
 			if _, err := Load(dir, ""); err != nil {
-				t.Fatalf("示例未通过校验: %v", err)
+				t.Fatalf("基线未通过校验: %v", err)
 			}
 		})
-	}
-}
-
-// TestGeneratesFromExample：只有 .example 时，加载会自动生成同名 .yml（幂等）。
-func TestGeneratesFromExample(t *testing.T) {
-	dir := t.TempDir()
-	example := "jwt:\n  secret: from-example\n"
-	if err := os.WriteFile(filepath.Join(dir, "jwt.yml.example"), []byte(example), 0o600); err != nil {
-		t.Fatalf("写示例: %v", err)
-	}
-
-	cfg, err := Load(dir, "")
-	if err != nil {
-		t.Fatalf("加载配置: %v", err)
-	}
-	if cfg.JWT.Secret != "from-example" {
-		t.Errorf("jwt.secret = %q，期望来自示例生成的 jwt.yml", cfg.JWT.Secret)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "jwt.yml")); err != nil {
-		t.Errorf("期望生成 jwt.yml: %v", err)
 	}
 }

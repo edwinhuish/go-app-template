@@ -18,7 +18,7 @@ COPY . .
 ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_DATE=unknown
-# 环境变量前缀（默认空 = 按 app.name 推导），与 task build ENV_PREFIX=... 对应。
+# ENV_PREFIX 只作用于真实环境变量（.env 永远裸名）；默认空 = 无前缀。
 ARG ENV_PREFIX=
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE} -X 'main.envPrefix=${ENV_PREFIX}'" \
@@ -30,10 +30,10 @@ RUN apk add --no-cache ca-certificates tzdata
 
 WORKDIR /app
 COPY --from=builder /out/server /app/server
-# 只拷示例文件：运行用的 configs/*.yml 由程序首次启动时从 .example 生成，
-# 生产环境的敏感项一律走环境变量（或 .env），不进镜像。
+# 拷入 configs 基线（仓库直接入库的正常 .yml）。生产敏感项一律走环境变量，不进镜像。
+# 镜像内没有 configs.yml 单文件，加载器会按 configs/*.yml 目录形态读取。
 COPY configs /app/configs
 
 EXPOSE 8080
 
-ENTRYPOINT ["/app/server", "-config-dir", "configs"]
+ENTRYPOINT ["/app/server"]

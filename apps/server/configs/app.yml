@@ -1,0 +1,15 @@
+# app 段：应用级元信息。
+#
+# 本文件只负责 app 模块，仓库直接入库这份基线；本地差异写进 apps/server/.env，
+# 不要把改动留在本文件里——否则基线被本地改动污染，下一次拉代码就会冲突。
+#
+# 环境变量名就是配置路径（无前缀）：app.env -> APP_ENV，http.addr -> HTTP_ADDR。
+# 构建期也可用 ENV_PREFIX=ORDERS 给真实环境变量加前缀（.env 永远用裸名）。
+app:
+  # name 是业务标识（日志、默认缓存前缀），不再充当环境变量前缀。
+  name: app
+  # env 取 dev | prod。prod 会启用一组安全校验（密钥长度、关闭 seed、CORS 白名单等）。
+  env: dev
+  # 首次启动时创建的管理员账号；上线前务必改掉，生产环境请直接关掉 database.seed。
+  seed_admin_username: admin
+  seed_admin_password: admin123

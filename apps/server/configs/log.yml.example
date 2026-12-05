@@ -1,8 +1,0 @@
-# log 段：日志配置。
-#
-# 本文件只负责 log 模块；首次启动会复制为 configs/log.yml（不入库）。
-log:
-  # debug | info | warn | error
-  level: info
-  # text | json，生产建议 json。
-  format: text

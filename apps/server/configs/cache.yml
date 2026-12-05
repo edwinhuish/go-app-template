@@ -1,8 +1,6 @@
-# cache 段：缓存实现配置。
+# cache 段：缓存实现配置。本文件只负责 cache 模块（仓库基线，差异写 .env）。
 #
-# 本文件只负责 cache 模块；首次启动会复制为 configs/cache.yml（不入库）。
-#
-# 换 Redis 不用改代码，只改 driver 与 cache.redis.addr。
+# 换 Redis 不用改代码，只改 driver 与 cache.redis.addr（或 CACHE_DRIVER / CACHE_REDIS_ADDR）。
 cache:
   driver: memory
   # 统一加在业务 key 前，两套实现都生效，切换驱动后 key 语义不变。

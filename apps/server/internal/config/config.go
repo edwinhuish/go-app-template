@@ -1,24 +1,20 @@
 // Package config 负责加载与校验应用配置。
 //
-// 优先级（从高到低）：环境变量 > 项目根 .env > configs 目录下的分模块配置文件。
-// 配置文件按模块拆分（app/http/database/cache/jwt/log 各一份），实际加载逻辑见 load.go。
+// 优先级（从高到低）：真实环境变量 > 项目根 .env > 配置文件 > 内置默认值。
+// 配置文件既可以是单文件 configs.yml，也可以是按模块拆分的 configs/*.yml（app/http/database/cache/jwt/log），
+// 实际加载逻辑见 load.go。生产环境的密码、连接串一律走环境变量，不进仓库。
 //
-// 变量前缀默认取自 app.name（见 envPrefixFor），也可在构建期用
-// `-ldflags "-X main.envPrefix=ORDERS"` 指定：生产环境的密码、连接串一律走环境变量，不进仓库。
+// 变量名由字段的 yaml 路径推导，**默认无前缀**：
 //
-// 变量名由字段的 yaml 路径推导，前缀取自配置里的 app.name（大写 + "_"）：
+//	app.env                    -> APP_ENV（app 段并进名字，不再需要前缀）
+//	http.addr                  -> HTTP_ADDR
+//	database.dsn               -> DATABASE_DSN
+//	cache.memory.save_interval -> CACHE_MEMORY_SAVE_INTERVAL
 //
-//	app.name=app 时：
-//	app.env                    -> APP_ENV（前缀本身代表 app 段）
-//	http.addr                  -> APP_HTTP_ADDR
-//	database.dsn               -> APP_DATABASE_DSN
-//	cache.memory.save_interval -> APP_CACHE_MEMORY_SAVE_INTERVAL
+// 构建期可用 `-ldflags "-X main.envPrefix=ORDERS"` 给**真实环境变量**加前缀（ORDERS_HTTP_ADDR），
+// 但 .env 永远按裸名读取——前缀只作用于真实环境变量，否则每换一次前缀就要重写整份 .env。
 //
-//	app.name=orders 时同一批配置变成 ORDERS_ENV、ORDERS_HTTP_ADDR……
-//
-// app.name 本身不能用环境变量改：它决定前缀，再让它走环境变量就成了自指。
-//
-// 加一个字段就自动多了对应的环境变量；取值非法（APP_DATABASE_PORT=abc）会拒绝启动，
+// 加一个字段就自动多了对应的环境变量；取值非法（DATABASE_PORT=abc）会拒绝启动，
 // 而不是像以前那样当作没设置——那种静默忽略最贵的后果是「生产的密码没生效」。
 //
 // 存储相关的配置都遵循同一个思路：**用配置项切换实现，而不是改代码**。
@@ -253,66 +249,21 @@ func (c *Config) applyDefaults() {
 	}
 }
 
-// envPrefixFor 由 app.name 推出环境变量前缀：转大写、非 ASCII 字母数字换成下划线，
-// 末尾补一个 "_"。
-//
-//	app         -> APP_
-//	app-server  -> APP_SERVER_
-//	（未配置）  -> APP_
-//
-// 这样同一个模板里跑两套服务（app.name 不同）时，两套变量不会互相覆盖；
-// 也意味着换个项目名就连带换了变量命名空间，不需要再改代码。
-//
-// 名字里没有任何可用的 ASCII 字母数字（纯中文之类）时退回 APP_：否则所有变量都会
-// 变成 `_ENV` 这种既拼不出来、也看不出归属的名字。
-func envPrefixFor(name string) string {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = "app"
-	}
-
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z':
-			b.WriteRune(r - 'a' + 'A')
-		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-
-	prefix := strings.Trim(b.String(), "_")
-	if prefix == "" {
-		return "APP_"
-	}
-	return prefix + "_"
-}
-
-// envPrefix 解析环境变量前缀：编译期注入的非空值优先，否则按 app.name 推导。
+// envPrefix 解析环境变量前缀：编译期注入的非空值才启用，否则**无前缀**（返回空串）。
 //
 // 注入走 main.envPrefix（见 cmd/server），传进来时可能带或不带结尾下划线，这里统一补上。
-func envPrefix(injected, appName string) string {
+// 前缀只作用于真实环境变量；.env 与配置文件永远按裸名，选择逻辑在 load.go 的 pickEnv。
+func envPrefix(injected string) string {
 	injected = strings.TrimSpace(injected)
 	if injected == "" {
-		return envPrefixFor(appName)
+		return ""
 	}
 	return strings.TrimSuffix(injected, "_") + "_"
 }
 
-// applyEnv 把环境变量写进配置树，返回本次真正生效的变量名（用于报错时给线索）。
-//
-// 变量名不是手写的清单，而是从结构体推导：加一个字段就自动多一个环境变量，
-// 不会出现「配置文件加了键、环境变量忘了加」这种只有部署时才发现的不一致。
-//
-// 空字符串当作「没有设置」：容器编排里 `VAR=${VAR}` 展开成空串很常见，那种情况
-// 应当保持配置文件的值，而不是把生产密钥清成空。
-//
-// map 类型的键（database.params）不提供环境变量出口：它按驱动解释，硬塞一个字符串
-// 会拼出非法连接串，需要改这类参数的场景请直接改配置文件的 params 段。
-//
-// 实际挑选变量、写回值的过程在 load.go 的 applyEnvOverrides；这里保留纯函数部分便于单测。
+// applyEnv 的说明已迁移到 load.go 的 applyEnvOverrides：变量名由 envKeys 从结构体推导，
+// 列表与 map 分别用 stringToSlice / stringToMap 落地。这里保留反射部分（envKeys / envName），
+// 便于单测这些纯函数。
 
 // envKeys 用反射遍历配置结构体的 yaml tag，列出每个叶子字段的配置路径。
 //
@@ -345,9 +296,8 @@ func envKeys() []string {
 			switch typ.Kind() {
 			case reflect.Struct:
 				walk(typ, key)
-			case reflect.Map:
-				// 见 applyEnv 的说明：map 不做环境变量覆盖。
 			default:
+				// map 与其它类型都作为叶子：map 用 DATABASE_PARAMS 这种 key=value 串覆盖。
 				out = append(out, key)
 			}
 		}
@@ -357,15 +307,22 @@ func envKeys() []string {
 	return out
 }
 
-// envName 把配置路径翻成环境变量名：app. 段并进前缀，层级与键名统一用下划线。
+// envName 把配置路径翻成环境变量名：app. 段并成 APP_，层级与键名统一用下划线。
 //
-//	database.dsn               -> APP_DATABASE_DSN
-//	cache.memory.save_interval -> APP_CACHE_MEMORY_SAVE_INTERVAL
+//	app.env                    -> APP_ENV（无前缀时 app 段的归属靠 APP_ 这个名字）
+//	http.addr                  -> HTTP_ADDR
+//	database.dsn               -> DATABASE_DSN
+//	cache.memory.save_interval -> CACHE_MEMORY_SAVE_INTERVAL
+//
+// 带前缀时加在最前：envName("ORDERS_", "http.addr") = ORDERS_HTTP_ADDR；
+// app 段同样并成 APP_（ORDERS_APP_ENV），避免前缀把 app 段的归属抹掉。
 //
 // 名字是从路径「生成」的，不再反向解析回来，所以键名里的下划线（save_interval）
 // 不会被误当成层级分隔。
 func envName(prefix, key string) string {
-	key = strings.TrimPrefix(key, "app.")
+	if rest, ok := strings.CutPrefix(key, "app."); ok {
+		return prefix + "APP_" + strings.ToUpper(strings.ReplaceAll(rest, ".", "_"))
+	}
 	return prefix + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
 }
 
@@ -379,7 +336,9 @@ func (c *Config) Validate() error {
 	}
 
 	if c.JWT.Secret == "" {
-		return fmt.Errorf("jwt.secret 不能为空")
+		// 基线 jwt.yml 里 secret 刻意留空（可用密钥不入库）。dev 下给一条指向 .env 的
+		// 明确提示，比「jwt.secret 不能为空」更好落地；prod 下同样空则直接拒绝。
+		return fmt.Errorf("jwt.secret 为空：本地请在 apps/server/.env 里设 JWT_SECRET（生产用 32 位以上随机串）")
 	}
 	if c.JWT.Expire <= 0 {
 		return fmt.Errorf("jwt.expire 必须大于 0（单位小时）")

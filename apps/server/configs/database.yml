@@ -1,22 +1,12 @@
-# database 段：数据库连接配置。
-#
-# 本文件只负责 database 模块；首次启动会以它为准生成 configs/database.yml（不入库）。
-# 改动请改生成出来的 database.yml，不要改这份示例：示例与代码一起评审。
-#
-# ─── 支持的驱动 ────────────────────────────────────────────────────────────
-#   driver: sqlite    （默认）单文件数据库，零依赖；dsn 留空时用 data/app.db 并开 WAL
-#   driver: postgres  连接 PostgreSQL；默认端口 5432
-#   driver: mysql     连接 MySQL；默认端口 3306
+# database 段：数据库连接配置。本文件只负责 database 模块（仓库基线，差异写 .env）。
 #
 # 两种写法二选一，不要混用：
 #   1) 直接给 dsn —— 非空时 host/port/user/password/name/params 全部被忽略；
 #   2) 拆成 host/port/user/password/name + params —— 推荐，换库通常只改 driver，
 #      连接串由代码按驱动拼装（含各驱动的安全默认值，如 postgres 的 sslmode 检查）。
 #
-# 换库时只改 driver 与连接字段即可，业务代码零改动。
-# 注意：环境变量优先于本文件，APP_DATABASE_DRIVER=postgres 会覆盖这里的 driver；
-# 但 params 是 map，没有环境变量出口，只能在本文件里改。
-
+# 差异全走环境变量：整体键名即变量名（DATABASE_DRIVER / DATABASE_HOST …）；
+# params 是 map，用 DATABASE_PARAMS="sslmode=require,TimeZone=UTC" 这种 key=value 逗号串覆盖。
 database:
   # sqlite | postgres | mysql。取值非法会在启动时报错并点名该字段。
   driver: sqlite
@@ -48,12 +38,7 @@ database:
   #   mysql：拼成 query 追加到连接串。charset / parseTime / loc / clientFoundRows
   #          已由代码补上，这里只写需要覆盖或额外增加的项（同名会覆盖默认值）。
   #   sqlite：忽略。
-  # 示例（取消注释并按需改）：
-  #   postgres:
-  #     sslmode: disable
-  #     TimeZone: Asia/Shanghai
-  #   mysql:
-  #     timeout: 5s
+  # 环境变量出口：DATABASE_PARAMS="sslmode=require,TimeZone=UTC"。
   params: {}
 
   # ─── 连接池与启动行为 ──────────────────────────────────────────────────────

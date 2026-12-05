@@ -95,12 +95,16 @@ func newTestApp(t *testing.T, cfgYAML string) (*httptest.Server, *bootstrap.App)
 	// 测试配置仍写成单份完整 yaml：再按顶层键切成 app/http/... 六份写入目录。
 	// 这样调用方不用关心多文件结构，而加载路径与生产一致（都走 config.Load）。
 	dir := t.TempDir()
+	confDir := filepath.Join(dir, "configs")
+	if err := os.MkdirAll(confDir, 0o755); err != nil {
+		t.Fatalf("创建配置目录: %v", err)
+	}
 	for _, module := range []string{"app", "http", "database", "cache", "jwt", "log"} {
 		section := yamlSection(cfgYAML, module)
 		if section == "" {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(dir, module+".yml"), []byte(section), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(confDir, module+".yml"), []byte(section), 0o600); err != nil {
 			t.Fatalf("写测试配置 %s.yml: %v", module, err)
 		}
 	}

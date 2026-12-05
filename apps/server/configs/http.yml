@@ -1,0 +1,13 @@
+# http 段：HTTP 服务配置。本文件只负责 http 模块（仓库基线，差异写 .env）。
+http:
+  # 监听地址；消费方连的就是这个端口。对应 HTTP_ADDR。
+  addr: ":8080"
+  # debug | release。release（或 app.env=prod）时不注册 /openapi.json 与 /docs。对应 HTTP_MODE。
+  mode: debug
+  # 跨域白名单，精确匹配；空列表会退化为允许任意来源，生产必须显式配置。
+  # 对应 HTTP_CORS_ORIGINS（逗号分隔）。
+  cors_origins:
+    - http://localhost:5173
+    - http://127.0.0.1:5173
+  # 优雅退出的等待秒数，必须大于 0。对应 HTTP_SHUTDOWN_TIMEOUT。
+  shutdown_timeout: 10

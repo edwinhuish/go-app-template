@@ -1,0 +1,6 @@
+# log 段：日志配置。本文件只负责 log 模块（仓库基线，差异写 .env）。
+log:
+  # debug | info | warn | error。对应 LOG_LEVEL。
+  level: info
+  # text | json，生产建议 json。对应 LOG_FORMAT。
+  format: text

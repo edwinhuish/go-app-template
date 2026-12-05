@@ -10,16 +10,17 @@ version: '3'
 vars:
   BIN_DIR: bin
   APP_NAME: app-server
-  # 配置按模块拆分在 configs/ 下（app/http/database/cache/jwt/log 各一份 .yml）。
-  # 仓库只提交 *.yml.example，首次启动缺失的 .yml 由程序从示例生成。
-  CONFIG_DIR: configs
+  # 配置查找基准目录：优先 ./configs.yml，其次 ./configs/*.yml，都没有则生成。
+  # 仓库直接入库 configs/*.yml 基线；本地差异写 .env，不改基线。
+  # 这里是「相对于运行目录的基准」，传 . 即按当前目录找 configs.yml / configs/。
+  CONFIG_DIR: .
   AIR_VERSION: v1.67.4
   AIR_CONFIG: .air.toml
   # staticcheck 只用 go run 拉，不进 go.mod：它是检查工具，不是运行时依赖。
   STATICCHECK_VERSION: v0.8.2
   # 本端要用到的容器都在本目录里定义：容器属于本端的开发环境，不放在仓库根。
   COMPOSE_FILE: docker-compose.dev.yml
-  # 编译期注入的环境变量前缀（默认空 = 按 app.name 推导）：
+  # 编译期注入的环境变量前缀（默认空 = 无前缀），只作用于真实环境变量（.env 永远裸名）：
   #   task build ENV_PREFIX=ORDERS
   # 预留空值：只在非空时追加 -X，避免空串把默认推导覆盖掉。
   ENV_PREFIX:
@@ -135,8 +136,8 @@ tasks:
             exit 0
           fi
 
-          # --db 现在只负责拉起容器；连哪个库由 configs/database.yml 决定
-          # （三种驱动的写法见 configs/database.yml.example 的注释），
+          # --db 现在只负责拉起容器；连哪个库由 DATABASE_DRIVER / .env 决定
+          # （三种驱动的写法见 configs/database.yml 的注释），
           # 不改代码、也不切换整份环境配置。
           case "$db" in
             pg)

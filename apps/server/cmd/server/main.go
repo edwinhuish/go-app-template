@@ -36,9 +36,9 @@ var (
 	version = "dev"
 	commit  = "none"
 	date    = "unknown"
-	// envPrefix 由构建期注入，覆盖默认按 app.name 推导的环境变量前缀：
+	// envPrefix 由构建期注入，给**真实环境变量**加前缀（.env 永远用裸名）：
 	//   go build -ldflags "-X main.envPrefix=ORDERS"
-	// 留空则回落到 app.name 推导（见 internal/config）。
+	// 留空则无前缀（HTTP_ADDR、DATABASE_DSN 就是变量名）。
 	envPrefix = ""
 )
 
@@ -50,7 +50,7 @@ func main() {
 }
 
 func run() error {
-	configDir := flag.String("config-dir", "configs", "配置目录（按模块拆分的 *.yml）")
+	configDir := flag.String("config-dir", ".", "配置查找基准目录：优先 ./configs.yml，其次 ./configs/*.yml，都没有则生成")
 	showVersion := flag.Bool("version", false, "打印版本信息并退出")
 	flag.Parse()
 
