@@ -168,6 +168,16 @@ task -d apps/server run
 `JWT_SECRET`（基线 `configs/jwt.yml` 的 `secret` 留空）。账号锁定策略也走同一套环境变量：
 `JWT_MAX_LOGIN_FAIL`（默认 5 次）、`JWT_LOGIN_FAIL_WINDOW`（默认 15 分钟）。
 
+## 部署：反向代理的两条前置
+
+服务本身不假设自己直接对外，这两件事由部署方（nginx / 网关 / 负载均衡）负责，代码不做兜底：
+
+- **改写 `X-Forwarded-For`**：登录按 IP 限流取自这个头的第一段，客户端可以伪造它来换桶。
+  入口必须把它覆写成真实来源（nginx 用 `proxy_set_header X-Forwarded-For $remote_addr;`，
+  不要用 `$proxy_add_x_forwarded_for`——那会保留客户端自带的值）。漏了这一步，按 IP 限流形同虚设
+  （按用户名的锁定仍然有效，所以绕过只放大 CPU 消耗，不会放大撞库成功率）。
+- **`X-Request-ID` 可以直接透传**：服务总会自己生成一个并写回响应头，入口透传或忽略都可以。
+
 ## 命令
 
 两套入口，按**任务名**区分。

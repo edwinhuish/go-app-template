@@ -68,7 +68,7 @@ apps/server        apps/web
 | 接口形状与错误码 | 后端实现、两端共同遵守 | [`contracts/api.md`](contracts/api.md) |
 | 字段命名 | 后端 `dto` 的 json tag，前端照抄 | `apps/server/internal/dto` ↔ `apps/web/src/types` |
 | 开发期连通 | Vite 把 `/api` 代理到 `127.0.0.1:8080` | `apps/web/vite.config.ts` |
-| 部署期连通 | 网关按 `/api` 前缀转发 | 部署侧（仓库不含网关配置） |
+| 部署期连通 | 网关按 `/api` 前缀转发；**必须覆写 `X-Forwarded-For` 为真实来源**（登录按 IP 限流取自它，透传客户端自带值等于可被换桶绕过） | 部署侧（仓库不含网关配置）；前置条件见 [`../README.md`](../README.md)「部署」 |
 
 跨越这条边界的改动只有一种：**契约变更**。它必须在同一个提交里闭合 ——
 先改契约文档，再改后端，同一个提交里改前端。流程见契约正本第 7 节。

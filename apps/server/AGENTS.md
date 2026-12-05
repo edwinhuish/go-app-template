@@ -103,6 +103,9 @@
 - **登录按 IP 限流**：同一 IP 对 `/api/v1/auth/login` 超过 20 次/分钟返回 `42901`
   （`middleware.RateLimit`，计数走 `cache`）。两者互补：账号锁定限「猜同一个账号」，
   IP 限流限「换着用户名刷」——后者每个账号只错一次，账号锁定一次都不会触发，CPU 却被打满。
+  **IP 取自 `X-Forwarded-For` 第一段，客户端可伪造**，所以部署时入口（nginx/网关）必须把它
+  覆写成真实来源（`proxy_set_header X-Forwarded-For $remote_addr;`）；漏了只影响 CPU 保护，
+  账号锁定仍然有效。这是部署侧的前置条件，代码不做兜底。
 - **`PUT` 是全量覆盖**：省略 `content` 等于清空它。`omitempty` 只影响序列化，不影响反序列化，
   所以「没传」与「传空串」在服务端无法区分；要局部更新得先读后写，或另开 `PATCH`。
 - **账号目录仅管理员可读**：`GET /api/v1/users` 返回全部账号 `UserItem[]`（不分页），
