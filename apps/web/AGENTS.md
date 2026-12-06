@@ -116,6 +116,9 @@ src/
 - **请求只走 `constants` 的 `API_BASE`**：代码里永远写相对路径，不要硬编码 `http://localhost:8080`。
 - **错误是异常**：页面用 `err.message` 展示、`err.code` 分支；不要自己解析响应体里的 `code`。
 - **一个请求库**：不要为了「顺手」再引 axios / swr / react-query；换实现只换 `client.ts`。
+- **import 类型用 `import type`**：类型与运行时 import 分开，别让类型引用进打包产物。
+- **组件内不用默认导出**（`App.tsx` 与页面入口 `index.tsx` 除外），用具名导出；文件名 PascalCase
+  与组件名一致。
 
 ## 4. 新增一个页面 / 模块的清单
 
@@ -141,6 +144,22 @@ src/
 - **别吞异常**：`catch` 里要么展示、要么上报，不要 `catch {}` 之后当没事发生。
 - **过期响应要丢弃**：手写 `useEffect` 取数时，用 `cancelled` 标记防止旧响应覆盖新状态
   （`use-list.ts` 里的写法就是模板）。
+
+### 列表页的标准骨架
+
+`pages/notes/index.tsx` 是列表页的样板，新列表页照这个骨架替换字段，不另起炉灶：
+
+- **状态只有三组**：查询条件（`page` / `keyword` 等 useState）、`useList` 的返回、
+  弹窗三件套（`form` + `open` + `editing`，`editing === null` 表示新建）。
+- **提交走 `form.validateFields()`**，请求期间用 `saving` 状态锁按钮；
+  成功后 `message.success` → 关弹窗 → `reload()`，失败 `message.error(err.message)`。
+- **编辑必须带 `updated_at`**（`{ ...values, updated_at: editing.updated_at }`）：
+  服务端靠它做乐观锁，漏了会被静默覆盖而不是报冲突。
+- **删除用 `Popconfirm`**，确认文案说清后果；删除与提交失败时**不要清空表单或列表**，
+  用户改完还要重试。
+- **时间列用 `utils/format.ts` 的 `formatDateTime`**，不要在页面里手写
+  `new Date(...).toLocaleString()`——时区与空值处理只写一遍。
+- 表格列宽、`table-cell-wrap`（长文本换行）等展示细节照抄样板的写法。
 
 ## 6. 组件与样式
 

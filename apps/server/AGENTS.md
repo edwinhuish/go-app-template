@@ -214,6 +214,33 @@ handler ──> service ──> repository ──> model
   仓储方法会自动加入同一个事务（它们从 ctx 取连接）。示例服务都是单表写入，所以启动路径上
   没有它的调用点——但它是**交出来的**，不是构造完就丢。
 
+### 日志
+
+- 统一用标准库 `log/slog`，不引第三方日志库；格式与落盘由 `internal/infra/logger` 收口。
+- **service 层的 logger 是可选依赖**，用 Option 注入：`WithXxxLogger(l *slog.Logger)`。
+  通用形状 `Option[T]` 只在 `internal/service/service.go` 定义一次，各服务用类型别名
+  （`type XxxOption = Option[xxxService]`）复用，不要再写第二套 Option 机制。
+- 构造函数里默认 `log: slog.Default()`；**不需要日志的服务就不要留这个字段**——
+  「只赋值不读的 logger」是死代码，staticcheck 会点名。
+- 打日志用**结构化键值**，不要用 `fmt.Sprintf` 拼进消息：
+  `s.log.Info("用户登录", "user_id", user.ID, "username", user.Username)`。
+  键名用 snake_case，与配置、契约字段一致。
+- 日志级别语义：`Error` = 需要人介入的异常（多为不影响本次响应的失败）；
+  `Warn` = 已降级处理但值得留痕（如登录计数清零失败）；`Info` = 关键业务动作（登录、创建）。
+  handler / server 层的请求日志由中间件负责，业务代码里不重复打「进来了/出去了」。
+
+### 错误包装
+
+- **service 返回 `*errs.Error`，repository 可以返回普通 error**：仓储层用
+  `fmt.Errorf("查询示例列表: %w", err)` 加上下文并保留底层错误；service 判断失败
+  用 `errors.Is/As` 或 `errs.From(err)`，拿到业务码就原样 `return`，拿不到才决定
+  折叠成哪个业务错误。不要为了「好看」在仓储层包 `errs.*`——那是 service 的职责。
+- 需要保留底层错误供日志追溯时用 `errs.Wrap(err, code, msg)`；换文案用
+  `errs.ErrConflict.WithMsg("标题已存在")`——**不要改包级错误变量的 Msg**，
+  那会污染其它调用点（这些变量是共享的）。
+- 错误链要能 `errors.Is` 穿透：`*errs.Error` 实现了 `Unwrap`，包装时用 `%w`
+  而不是 `%v`，否则唯一约束 → 409 的统一翻译（`infra/database` 的回调）会失灵。
+
 ## 4. 新增一个模块的清单
 
 按顺序做，每一步都能单独编译：
@@ -237,6 +264,20 @@ handler ──> service ──> repository ──> model
 9. 第 4 步定下的字段名，就是第 1 节那份对外承诺的一部分：改名按破坏性变更处理。
 
 本目录只有 Go 服务：页面、请求封装、前端构建都不在这里，也不为了迁就某个消费方在服务端加展示逻辑。
+
+### 测试怎么写
+
+- **分层与套路**：service 的测试用假仓储（手写 struct 实现接口，如 `fakeUserRepo`），
+  不连数据库，覆盖「只有异常输入才走得到」的分支；repository 的测试用
+  `repository_test` 外部包 + 真 SQLite fixture，覆盖语义性的查询行为。
+  handler 不单独写测试——它薄到只剩转发，信封与路由行为由 `internal/server` 的测试兜住。
+- **测试文件开头写一段「为什么值得测」**：这是本目录的惯例。漏掉的行为不报错、
+  只在生产发作（如 keyword 转义漏了只会让「搜 %」返回整张表），注释要把这条链写清，
+  后来者才知道删它会失去什么。
+- **service 测试注入 `WithXxxLogger(slog.New(...))` 落到 `bytes.Buffer`**，
+  需要断言「降级路径确实留了痕」时直接读 buffer。
+- **驱动相关用例默认跳过、环境变量触发**（`APP_TEST_DRIVER` / `APP_TEST_REDIS_ADDR`），
+  本地起一次性容器跑法见第 8 节；不要把容器写进常规 `task test`。
 
 ## 5. 数据与存储约定
 
