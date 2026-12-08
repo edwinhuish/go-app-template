@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+
 	"github.com/go-fuego/fuego"
 
 	"example.com/app/internal/ctxs"
@@ -8,8 +10,17 @@ import (
 	"example.com/app/internal/pkg/errs"
 )
 
+// AuthService 是本 handler 需要的鉴权能力：接口归调用方定义，
+// service 包只提供实现与构造函数。middleware.Auth 只要 Verify 一项，
+// 那边自己声明更小的 TokenVerifier，不共用这份大接口。
+type AuthService interface {
+	Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error)
+	Logout(ctx context.Context, tokenID string) error
+	Verify(ctx context.Context, token string) (*ctxs.Principal, error)
+	HashPassword(plain string) (string, error)
+}
+
 // AuthHandler 处理登录、登出与当前身份查询。
-// AuthService 是本包定义的消费接口（见 ports.go），不是 service 包导出的。
 type AuthHandler struct {
 	auth AuthService
 }

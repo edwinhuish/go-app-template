@@ -1,13 +1,20 @@
 package handler
 
 import (
+	"context"
+
 	"github.com/go-fuego/fuego"
 
 	"example.com/app/internal/dto"
 )
 
+// UserService 是本 handler 需要的账号目录能力：接口归调用方定义，
+// service 包只提供实现与构造函数。
+type UserService interface {
+	List(ctx context.Context) ([]dto.UserItem, error)
+}
+
 // UserHandler 是账号目录的 HTTP 适配层。
-// UserService 是本包定义的消费接口（见 ports.go），不是 service 包导出的。
 type UserHandler struct {
 	users UserService
 }
