@@ -58,6 +58,8 @@ type AuthConfig struct {
 // 实现与构造函数。middleware 只需要 Verify，handler 需要全部四个方法——
 // 一份大接口塞给两个消费方，等于强迫其中一个依赖自己用不到的方法。
 
+// UserStore 的定义在 user.go（鉴权与账号目录共用同一份账号数据访问能力）。
+
 // AuthOption 是鉴权服务的可选依赖。
 type AuthOption = Option[authService]
 

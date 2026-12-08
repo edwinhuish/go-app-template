@@ -12,6 +12,20 @@ import (
 	"example.com/app/internal/repository"
 )
 
+// NoteStore 是示例实体的数据访问能力，只有本服务用到。接口归调用方定义：
+// repo 加方法不必回头改这里的签名；测试假实现按这个形状打桩。
+type NoteStore interface {
+	Create(ctx context.Context, m *model.Note) error
+	FindByID(ctx context.Context, id uint) (*model.Note, error)
+	UpdateFields(ctx context.Context, id uint, fields map[string]any) error
+	DeleteByID(ctx context.Context, id uint) error
+	Paginate(ctx context.Context, p repository.Pagination, f repository.NoteFilter) ([]model.Note, int64, error)
+	ExistsByTitle(ctx context.Context, title string, excludeID uint) (bool, error)
+}
+
+// 编译期保证 repo 实现继续满足接口。
+var _ NoteStore = repository.NewNoteRepository(nil)
+
 // NoteService 接口由调用方（handler 包）定义；本包只提供实现与构造函数。
 // Option/WithNoteLogger 保留在此：它们是本服务的可调参数，不是接口的一部分。
 

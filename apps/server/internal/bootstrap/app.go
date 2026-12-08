@@ -6,8 +6,13 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -45,6 +50,9 @@ type App struct {
 	// 示例服务都是单表写入，不需要它；它作为装配产物交出去，供接业务时使用。
 	Tx  repository.TxManager
 	Log *slog.Logger
+
+	// httpSrv 由 Run 创建、Stop 释放；New 不碰监听，装配与运行分离。
+	httpSrv *http.Server
 }
 
 // models 是全部需要同步结构的模型。
@@ -133,4 +141,53 @@ func (a *App) Close() {
 			a.Log.Warn("关闭数据库出错", "err", err)
 		}
 	}
+}
+
+// Run 启动 HTTP 服务并阻塞到收到退出信号，返回时服务已优雅关闭。
+//
+// 读/写/空闲超时是 http.Server 的连接级保护，与请求级上限（middleware.RequestTimeout）
+// 各管一段：ReadTimeout 挡 slowloris，WriteTimeout 比请求超时多留一段，免得
+// 30 秒的活儿刚好在写响应时被掐断，客户端拿到半截 JSON。
+func (a *App) Run() error {
+	a.httpSrv = &http.Server{
+		Addr:    a.Config.HTTP.Addr,
+		Handler: a.Server.Handler(),
+		// 读请求头的上限：挡住 slowloris 那类「慢慢发头、一直占着连接」的客户端。
+		ReadHeaderTimeout: 10 * time.Second,
+		// 读整个请求（含 body）的上限。它挡的是「发得极慢」，不是「发得很大」——
+		// 后者由 middleware.BodyLimit 管。
+		ReadTimeout: 60 * time.Second,
+		// 写完响应的时间上限：比单请求处理上限（30s）多留一段，
+		// 免得 30 秒的活儿刚好在写响应时被掐断，客户端拿到半截 JSON。
+		WriteTimeout: 35 * time.Second,
+		// keep-alive 空闲连接的回收时间：浏览器复用连接，但不能永远留着。
+		IdleTimeout: 120 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		a.Log.Info("服务启动", "addr", a.Config.HTTP.Addr, "env", a.Config.App.Env, "cache", a.Cache.Driver())
+		if err := a.httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	select {
+	case err := <-serveErr:
+		return fmt.Errorf("HTTP 服务异常退出: %w", err)
+	case <-ctx.Done():
+		a.Log.Info("收到退出信号，开始优雅关闭")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), a.Config.ShutdownDuration())
+	defer cancel()
+
+	if err := a.httpSrv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("优雅关闭超时: %w", err)
+	}
+	a.Log.Info("服务已退出")
+	return nil
 }

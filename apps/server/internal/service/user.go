@@ -5,7 +5,27 @@ import (
 
 	"example.com/app/internal/dto"
 	"example.com/app/internal/model"
+	"example.com/app/internal/repository"
 )
+
+// 本文件里的接口按 consumer-side interface 定义：接口归调用方，repository 包
+// 只提供实现。「service 需要哪些数据访问能力」在使用它的文件里一眼可见，
+// repo 加方法不必回头改接口；测试里的假实现也按这里的形状打桩。
+//
+// 命名不带 Repository 后缀：包名 service.UserStore 已说明归属，
+// service.UserRepository 反而像是从 repository 包来的。
+
+// UserStore 是账号的数据访问能力。鉴权（auth.go）与账号目录（本文件）共用。
+type UserStore interface {
+	Create(ctx context.Context, u *model.User) error
+	FindByID(ctx context.Context, id uint) (*model.User, error)
+	FindByUsername(ctx context.Context, username string) (*model.User, error)
+	List(ctx context.Context) ([]model.User, error)
+}
+
+// 编译期保证 repo 实现继续满足接口：repo 改了签名，这里先红，
+// 不至于等到测试的假实现与真实现漂移才暴露。
+var _ UserStore = repository.NewUserRepository(nil)
 
 // UserService 接口由调用方（handler 包）定义；本包只提供实现与构造函数。
 // 只读是有意的：账号的创建与改密属于「系统设置」，先由种子数据补齐；
