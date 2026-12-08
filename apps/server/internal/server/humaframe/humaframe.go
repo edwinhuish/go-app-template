@@ -27,11 +27,15 @@ import (
 //
 // Data 刻意不给 omitempty：空切片不能被省略（契约「list 空是 []」）。
 // RequestID 也不给：契约说成功体与失败体都带 request_id，字段不留缺省。
+//
+// 四个字段都显式 required：注册侧开了 FieldsOptionalByDefault（放宽「请求体
+// 字段可选」，与 validator 时代一致），但这条放宽不该漏到响应 schema——
+// 成功响应恒带全四个字段，文档里写成可选会让前端照着写防御代码。
 type Envelope struct {
-	Code      int    `json:"code"`
-	Message   string `json:"message"`
-	Data      any    `json:"data"`
-	RequestID string `json:"request_id"`
+	Code      int    `json:"code" required:"true"`
+	Message   string `json:"message" required:"true"`
+	Data      any    `json:"data" required:"true"`
+	RequestID string `json:"request_id" required:"true"`
 }
 
 // OK 构造成功信封。成功文案恒为 ok：201 与 200 的区别看状态码，不看文案。

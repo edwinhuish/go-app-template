@@ -88,10 +88,10 @@ func (e *Error) Error() string {
 // Unwrap 暴露底层错误，供 errors.Is 使用。
 func (e *Error) Unwrap() error { return e.err }
 
-// StatusCode 让 *Error 满足 fuego.ErrorWithStatus（见 server.errorHandler 里的编译期断言）。
+// StatusCode 让 *Error 实现标准 HTTP 状态码接口。
 //
-// 实现了这个接口，业务错误在 Fuego 的错误管道里就是一等公民：即使有人换掉自定义
-// 错误处理器、回落到框架默认的那一个，状态码也不会一律变成 500。
+// huma 的错误出口（humaframe.wrap）直接读它挑状态码：业务错误即使有人换掉
+// wrap、回落到 huma 默认的那一个，状态码也不会一律变成 500。
 func (e *Error) StatusCode() int { return e.Code.HTTPStatus() }
 
 // WithMsg 返回替换文案后的副本，避免修改包级变量。

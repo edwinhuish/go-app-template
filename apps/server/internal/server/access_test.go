@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,7 +19,6 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"example.com/app/internal/handler"
 	"example.com/app/internal/model"
 	"example.com/app/internal/pkg/role"
 )
@@ -518,33 +516,50 @@ func TestMethodNotAllowed(t *testing.T) {
 
 // TestListQueryParamsMatchSpec 守住「查询参数只有一处真相」。
 //
-// notes 组已切 huma（P4）：参数唯一来源是 input 结构体上的 query 标签，解析与
-// 文档由 huma 从同一份标签生成——「两处真相」的结构性风险消失了，这条测试改成
-// 直接钉住契约本身：列表 query 参数集合 = {keyword, owner_id, page, page_size}，
-// 增删参数必须显式改这里（也就是显式改契约）。P5 启用 huma 文档路由后，
-// 再把断言对象换回 /openapi.json。
+// 全部路由已在 huma（P5）：参数唯一来源是 input 结构体上的 query 标签，解析与
+// 文档由 huma 从同一份标签生成——「两处真相」的结构性风险消失了。这条测试改为
+// 从 /openapi.json 读文档里的参数集，钉住契约本身：列表 query 参数集合 =
+// {keyword, owner_id, page, page_size}，增删参数必须显式改这里（也就是显式改契约）。
 func TestListQueryParamsMatchSpec(t *testing.T) {
-	// 递归读 query 标签：查询结构体里嵌入的 PageQuery 也要算进来。
-	var fromDTO []string
-	var walk func(reflect.Type)
-	walk = func(typ reflect.Type) {
-		for i := 0; i < typ.NumField(); i++ {
-			f := typ.Field(i)
-			if f.Anonymous {
-				walk(f.Type)
-				continue
-			}
-			if name, ok := f.Tag.Lookup("query"); ok && name != "" {
-				fromDTO = append(fromDTO, name)
-			}
+	srv := newTestServer(t)
+
+	status, raw := rawGet(t, srv, "/openapi.json")
+	if status != http.StatusOK {
+		t.Fatalf("GET /openapi.json = %d，期望 200", status)
+	}
+
+	var spec struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name string `json:"name"`
+				In   string `json:"in"`
+			} `json:"parameters"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+		t.Fatalf("解析 OpenAPI 文档: %v", err)
+	}
+
+	item, ok := spec.Paths["/api/v1/notes"]
+	if !ok {
+		t.Fatal("文档里没有 /api/v1/notes 路径")
+	}
+	get, ok := item["get"]
+	if !ok {
+		t.Fatal("文档里没有 GET /api/v1/notes")
+	}
+
+	var got []string
+	for _, p := range get.Parameters {
+		if p.In == "query" {
+			got = append(got, p.Name)
 		}
 	}
-	walk(reflect.TypeOf(handler.ListInput{}))
-	slices.Sort(fromDTO)
+	slices.Sort(got)
 
 	want := []string{"keyword", "owner_id", "page", "page_size"}
-	if !slices.Equal(fromDTO, want) {
-		t.Errorf("dto 的 query 标签 = %v，期望契约参数 %v（增删参数须同步契约）", fromDTO, want)
+	if !slices.Equal(got, want) {
+		t.Errorf("文档的 query 参数 = %v，期望契约参数 %v（增删参数须同步契约）", got, want)
 	}
 }
 
@@ -645,11 +660,12 @@ func TestOpenAPIErrorSchema(t *testing.T) {
 	}
 }
 
-// TestOpenAPISuccessEnvelope 验证文档里的成功响应也套着信封。
+// TestOpenAPISuccessEnvelope 验证文档里的成功响应都指向统一信封组件。
 //
-// 信封是序列化钩子加的（见 envelope.go），Fuego 按 controller 的返回类型生成
-// 2xx 的 schema 时看不见它，只能事后补。漏补不会报错：文档里会写成一个裸对象，
-// 照着文档写的前端就会把 data 里的字段当顶层字段读。
+// P5 起信封不再靠事后修补：Output.Body 的类型就是 *humaframe.Envelope，
+// huma 把它注册成具名组件，2xx 的 schema 是指向它的 $ref——文档与真实响应
+// 天然同源。这条测试改为钉住「$ref 必须指向 Envelope 组件、组件本身带全
+// 信封字段且 data 必填」；漏写 Body 或换了别的形状时接口照常 200，只有这里报警。
 func TestOpenAPISuccessEnvelope(t *testing.T) {
 	srv := newTestServer(t)
 
@@ -663,20 +679,24 @@ func TestOpenAPISuccessEnvelope(t *testing.T) {
 			Responses map[string]struct {
 				Content map[string]struct {
 					Schema struct {
-						Type       string   `json:"type"`
-						Required   []string `json:"required"`
-						Properties map[string]struct {
-							Type string `json:"type"`
-						} `json:"properties"`
+						Ref string `json:"$ref"`
 					} `json:"schema"`
 				} `json:"content"`
 			} `json:"responses"`
 		} `json:"paths"`
+		Components struct {
+			Schemas map[string]struct {
+				Type       string                     `json:"type"`
+				Required   []string                   `json:"required"`
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
 	}
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		t.Fatalf("解析 OpenAPI 文档: %v", err)
 	}
 
+	const wantRef = "#/components/schemas/Envelope"
 	checked := 0
 	for path, ops := range spec.Paths {
 		for method, op := range ops {
@@ -686,28 +706,31 @@ func TestOpenAPISuccessEnvelope(t *testing.T) {
 					continue
 				}
 				checked++
-
-				schema := resp.Content["application/json"].Schema
-				if schema.Type != "object" {
-					t.Errorf("%s %s %s 的成功响应 schema 不是对象（type=%q）",
-						method, path, code, schema.Type)
-					continue
-				}
-				for _, field := range []string{"code", "message", "data"} {
-					if _, ok := schema.Properties[field]; !ok {
-						t.Errorf("%s %s %s 的成功响应 schema 缺字段 %q：信封没补进文档",
-							method, path, code, field)
-					}
-				}
-				if !slices.Contains(schema.Required, "data") {
-					t.Errorf("%s %s %s 的 data 不是必填：成功响应恒带 data，空列表也是 []",
-						method, path, code)
+				if got := resp.Content["application/json"].Schema.Ref; got != wantRef {
+					t.Errorf("%s %s %s 的成功响应 schema = %q，期望 %q（信封必须与真实响应同源）",
+						method, path, code, got, wantRef)
 				}
 			}
 		}
 	}
 	if checked == 0 {
 		t.Fatal("文档里一条成功响应都没有：说明路由注册那一步没跑")
+	}
+
+	env, ok := spec.Components.Schemas["Envelope"]
+	if !ok {
+		t.Fatalf("文档里没有 Envelope 组件：$ref 解析不了")
+	}
+	if env.Type != "object" {
+		t.Errorf("Envelope 组件的 type = %q，期望 object", env.Type)
+	}
+	for _, field := range []string{"code", "message", "data"} {
+		if _, ok := env.Properties[field]; !ok {
+			t.Errorf("Envelope 组件缺字段 %q：信封没进文档", field)
+		}
+	}
+	if !slices.Contains(env.Required, "data") {
+		t.Error("Envelope 的 data 不是必填：成功响应恒带 data，空列表也是 []")
 	}
 }
 
