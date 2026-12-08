@@ -78,7 +78,7 @@ func New(
 
 	humaframe.InstallErrorMapping()
 	// 文档路由：release/prod 不注册（对外接口集合与无文档时一致）。
-	// huma 的 OpenAPIPath 自动补 .json：/openapi → /openapi.json，与原 Fuego 路径一致。
+	// huma 的 OpenAPIPath 自动补 .json：/openapi → /openapi.json。
 	openapiPath, docsPath := "", ""
 	if docsEnabled(cfg) {
 		openapiPath, docsPath = "/openapi", "/docs"
@@ -222,7 +222,7 @@ func registerRoutes(
 		},
 	}, h.Auth.Logout)
 
-	// 422（huma 校验默认）是 P3 起的新契约，取代 validator 时代的 400/40001。
+	// 422（huma 校验默认）在 P3 起取代了旧校验器的 400/40001，属于契约变更。
 	// noteErr 不声明成功码：GET/PUT/DELETE 是 200、POST 是 201（DefaultStatus），
 	// 由 huma 按输出类型补全成功响应的 schema。
 	noteErr := func(codes ...int) map[string]*huma.Response {

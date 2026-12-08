@@ -6,8 +6,8 @@ package dto
 // 搬到登录接口上会让存量账号（导入的、历史遗留的五位密码）永远登不上，返回的
 // 还是「参数错误」这种与密码本身无关的提示。长度上限保留，避免把超长串喂给 bcrypt。
 type LoginRequest struct {
-	Username string `json:"username" binding:"required,max=64" required:"true" maxLength:"64"`
-	Password string `json:"password" binding:"required,max=64" required:"true" maxLength:"64"`
+	Username string `json:"username" required:"true" maxLength:"64"`
+	Password string `json:"password" required:"true" maxLength:"64"`
 }
 
 // UserInfo 是可以对外返回的账号信息（永不包含密码）。

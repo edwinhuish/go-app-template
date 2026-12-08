@@ -330,8 +330,8 @@ func TestDisabledAccountTokenRejected(t *testing.T) {
 
 // TestDocsRoutesFollowEnv 验证文档路由只在非生产暴露。
 //
-// Fuego 的 OpenAPIConfig.Disabled 由 RegisterOpenAPIRoutes 内部短路，但这条
-// 「生产不注册」的承诺只写在文档里，没有任何东西会在误配时报警。
+// 「生产不注册」的承诺只写在文档里（docsEnabled 按配置短路），没有任何东西
+// 会在误配时报警，所以从 HTTP 入口各打一次。
 func TestDocsRoutesFollowEnv(t *testing.T) {
 	dev := newTestServer(t)
 	for _, path := range []string{"/openapi.json", "/docs"} {
@@ -353,7 +353,7 @@ func TestDocsRoutesFollowEnv(t *testing.T) {
 //
 // 这是唯一会「静默失效」的地方：校验 schema 由 huma 读这些标签生成，标签名写错
 // 或被删掉时接口照常返回 200，没有任何编译期信号。所以这里从 HTTP 入口打真实
-// 请求。函数名保留 Binding 字样没有意义——约束已从 validator/binding 标签整体
+// 请求。约束已从旧框架的校验标签整体
 // 迁到 huma schema 标签（P4），改名正是为了不让人按旧设计找代码。
 func TestSchemaTagsAreEnforced(t *testing.T) {
 	srv := newTestServer(t)
@@ -563,9 +563,9 @@ func TestListQueryParamsMatchSpec(t *testing.T) {
 	}
 }
 
-// TestSerializerIgnoresAcceptHeader 守住自定义序列化器的核心行为。
+// TestSerializerIgnoresAcceptHeader 守住「只返回 JSON」的核心行为。
 //
-// Fuego 默认按 Accept 做内容协商（Accept: application/xml 就回 XML），而这个项目的
+// 有些框架默认按 Accept 做内容协商（Accept: application/xml 就回 XML），而这个项目的
 // 契约是「所有接口只返回 JSON」。定制序列化器的意义就在这里：响应形状不取决于
 // 请求头，前端与网关的解析逻辑只有一条路径。
 func TestSerializerIgnoresAcceptHeader(t *testing.T) {
@@ -606,8 +606,8 @@ func TestSerializerIgnoresAcceptHeader(t *testing.T) {
 
 // TestOpenAPIErrorSchema 验证文档里所有失败响应都指向统一信封。
 //
-// 这条是 sanitizeErrorResponses 的事后修补，属于「改了不会报错、只会让文档失真」
-// 的那一类：Fuego 默认挂的 {title,status,detail} 一旦漏改，照着文档写的前端
+// 这条属于「改了不会报错、只会让文档失真」的那一类：失败响应一旦退回框架
+// 默认的 {title,status,detail}，照着文档写的前端就会读错字段，
 // 就会读错字段，而接口本身完全正常。
 func TestOpenAPIErrorSchema(t *testing.T) {
 	srv := newTestServer(t)
@@ -636,7 +636,7 @@ func TestOpenAPIErrorSchema(t *testing.T) {
 	}
 
 	if _, ok := spec.Components.Schemas["ErrorBody"]; !ok {
-		t.Fatal("文档里没有 ErrorBody 组件：失败响应的形状会退回 Fuego 默认的 {title,status,detail}")
+		t.Fatal("文档里没有 ErrorBody 组件：失败响应的形状会退回框架默认的 {title,status,detail}")
 	}
 
 	const wantRef = "#/components/schemas/ErrorBody"

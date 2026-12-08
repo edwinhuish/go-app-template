@@ -54,7 +54,7 @@ type profileOutput struct {
 //
 // 输入是平铺结构体（Body 字段 + path/query/header 参数），输出业务数据本体；
 // 信封、request_id 与状态码由 humaframe.Register 统一处理，handler 不关心。
-// 校验（binding → huma schema 标签）在 huma 的解析阶段完成，到不了这里的输入
+// 校验（huma schema 标签）在 huma 的解析阶段完成，到不了这里的输入
 // 一定是合法的。
 func (h *AuthHandler) Login(
 	ctx context.Context, in *loginInput,

@@ -138,8 +138,8 @@ func Unprocessable(msg string) *Error { return New(CodeUnprocessable, msg) }
 
 // FromStatus 把 HTTP 状态码翻成本项目对应的业务错误（文案取码表里的默认值）。
 //
-// 用于「框架或第三方库已经决定了状态码、但没给业务码」的场合（典型是 Fuego 的
-// 参数校验错误）：按状态码映射比折成 500 更接近事实，也比把英文 title 透给前端好。
+// 用于「框架或第三方库已经决定了状态码、但没给业务码」的场合（典型是 huma 的
+// 绑定/校验错误）：按状态码映射比折成 500 更接近事实，也比把英文 title 透给前端好。
 // 未知状态码一律当内部错误——宁可报 500，也不要凭空造一个码表里没有的业务码。
 func FromStatus(status int) *Error {
 	switch status {

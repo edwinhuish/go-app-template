@@ -11,7 +11,7 @@ import (
 	"example.com/app/internal/pkg/errs"
 )
 
-// 这三个常量与现行 Fuego 路由的约束一致，改任何一个都等于改对外行为，
+// 这三个常量是对外行为的一部分，改任何一个都等于改对外行为，
 // 要同步契约文档（请求体上限 8MB、单请求超时 30s）。
 const (
 	// MaxBodyBytes 逐操作声明：huma 不支持全局体限，每个带请求体的操作都要设。
@@ -44,9 +44,9 @@ func Config(title, version, openapiPath, docsPath string) huma.Config {
 		SchemasPath:   "",
 		Formats:       huma.DefaultFormats,
 		DefaultFormat: "application/json",
-		// 未知请求字段放行、字段可选：与 validator.v10 行为一致（binding 不写
-		// required 即可选）。这两个开关在 Config 内嵌的 registryConfig 上，
-		// NewAPI 时注入 registry，控制的是校验 schema 的生成。
+		// 未知请求字段放行、字段可选：放宽请求方向的严格性（请求字段不标
+		// required 即可选）。这两个开关在 Config 内嵌的
+		// registryConfig 上，NewAPI 时注入 registry，控制的是校验 schema 的生成。
 		AllowAdditionalPropertiesByDefault: true,
 		FieldsOptionalByDefault:            true,
 	}
@@ -76,7 +76,7 @@ func requestIDTransformer() huma.Transformer {
 //   - 包 handler 的错误出口：*errs.Error 原样翻成信封错误，普通 error 交回
 //     huma（走 installErrorMapping 的 500/504 折叠）；
 //   - 强制 Output.Body 是 *Envelope：签名上写死，文档 schema 与真实响应才
-//     不会漂移（不再需要 Fuego 时代的「事后补 schema」钩子）。
+//     不会漂移（schema 与真实响应同源，不需要事后补 schema）。
 //
 // I 是输入结构体（path:/query:/header: 标签 + Body 字段），O 的 Body 字段
 // 必须是 *Envelope——用接口约束在编译期钉住，而不是靠 code review。

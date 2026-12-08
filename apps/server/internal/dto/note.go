@@ -23,7 +23,6 @@ type NoteListQuery struct {
 // NoteCreateRequest 是新建入参。
 //
 // 校验用 huma 的 schema 标签（required/minLength/maxLength），与 auth 组一致：
-// huma 只认这套标签生成校验 schema，binding 标签不再参与运行时校验。
 // Content 不是必填，所以加 omitempty 让文档里的 required 与校验语义一致。
 // 这类只在请求方向使用的结构体不会被序列化成响应，omitempty 不改变对外线格式。
 type NoteCreateRequest struct {

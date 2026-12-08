@@ -8,7 +8,7 @@
 ```
 .
 ├── apps/
-│   ├── server/            Go 服务（Fuego + gorm）
+│   ├── server/            Go 服务（huma + gorm）
 │   │   ├── AGENTS.md      后端规范正本
 │   │   └── docker-compose.dev.yml  本端开发环境容器（dev --db=pg/mysql 拉起）
 │   └── web/               React 管理端（Vite + TS + antd）

@@ -129,11 +129,12 @@ OpenAPI 文档由路由注册同一处生成，不手写 yaml、不提交静态�
 | 生成时机 | 注册路由时同步写入 spec。加一条路由就多一条文档，不存在「代码改了文档没改」 |
 | 访问入口 | `GET /openapi.json`（文档本体）、`GET /docs`（可交互页面） |
 | 暴露条件 | 仅 `http.mode != release` 且 `app.env != prod`。生产不注册这两个路由，对外接口集合与无文档时一致 |
-| 字段约束 | dto 的 `binding` 标签同时驱动运行时校验与 schema（`min`/`max`/`oneof`/`email`） |
-| 必填 | 由 json 标签的 `omitempty` 决定（序列化语义） |
-| 失败响应 | 用 `errorResponses(400, 401, 404 ...)` 逐条声明，文案取自本节码表 |
+| 字段约束 | dto 的 huma schema 标签（`required`/`minLength`/`maxLength`/`enum`）由 huma 读出生成校验 schema，请求方向运行时校验与文档同源 |
+| 必填 | 请求字段由 schema 标签 `required:"true"` 显式声明；响应字段一律显式 required（见 `humaframe.Envelope`） |
+| 失败响应 | 路由选项里用 `humaErrResponse(400, 401, ...)` 逐条声明（`noteErr` 收口公共部分），文案取自本节码表；全部指向 `ErrorBody` 组件 |
 
-写请求结构体时有一条容易踩的：**`binding` 里没有 `required` 的字段，json 标签必须带 `omitempty`**。
+写请求结构体时有一条容易踩的：**schema 标签里没有 `required:"true"` 的字段，json 标签必须带
+`omitempty`**。
 不带的话文档会把它标成必填，而实际不传也能通过——文档比没有文档更容易误导人。
 这类结构体只在请求方向使用，加 `omitempty` 不改变对外线格式。
 
@@ -171,7 +172,7 @@ handler ──> service ──> repository ──> model
 ## 3. 硬性约束
 
 - `dto` 不 import `model`；互转写在 service 的 `toXxxItem` 里。
-- `service` 不 import HTTP 框架（Fuego / `net/http`）；要当前用户，用 `ctxs.ActorFrom(ctx)`。
+- `service` 不 import HTTP 框架（huma / `net/http`）；要当前用户，用 `ctxs.ActorFrom(ctx)`。
   `service` 只从 `ctxs` 取身份这一项，自己的代码里不出现任何 HTTP 类型。
   （`internal/ctxs` 里的 `RequestInfo` 用到了 `*http.Request`——它是「组装失败响应所需信息」
   的唯一位置，与 `request_id` 存在同一个包；`service` 不调用它，这条 HTTP 依赖不进业务代码。）
@@ -189,25 +190,24 @@ handler ──> service ──> repository ──> model
 - `repository` 不返回 dto；也不 import `service`。
 - `internal/pkg/*` 不 import `internal` 其它包（`pkg` 是叶子）。
 - **错误只走 `internal/pkg/errs`**：service 返回 `errs.BadRequest/ErrNotFound/...`，
-  handler 直接 `return` 这个错误，由统一序列化器翻成响应；不要自己挑状态码、不要自己写 JSON。
-  框架自己抛出的错误（`fuego.HTTPError`、`fuego.BadRequestError` 之类）由
-  `internal/server/error_handler.go` 按状态码映射成业务错误——那里是「错误是什么」的唯一入口，
-  `internal/server/hooks.go` 只负责「怎么写出去」。别把 `WithErrorHandler` 改回恒等函数：
-  框架错误会落到序列化器的「非业务错误」分支，400 被折成 500。
+  handler 直接 `return` 这个错误，由 `humaframe.Register` 的 wrap 翻成信封错误（`envelopeError`
+  实现 `huma.StatusError`，状态码由业务码推导）；不要自己挑状态码、不要自己写 JSON。
+  框架自己抛出的错误（huma 的校验 422、绑定 400、超限 413 等）由
+  `humaframe.InstallErrorMapping` 按状态码映射成业务错误——那里是「错误是什么」的唯一入口。
+  别把 `NewErrorWithContext` 的覆写改回默认：框架错误会落到默认的 RFC7807 形状，400 被折成别的样子。
 - **不静默吞错**：`_ = err` 只允许出现在「这一步失败不影响本次结果」的地方，且同一处必须
   留下 `Warn` 及以上的日志，带上出错的 key 与原始错误。吞错的代价不是这次请求，而是下一次
   才发作的症状（例如登录成功但计数没清，用户下次立刻被锁），到那时日志里什么都没有就没法查。
   能重试且代价小的（一次缓存删除）先重试，仍失败再记日志。
-- **handler 只返回业务数据**：签名是 `(业务类型, error)`，函数体里不出现 `response.*`。
-  信封与 `request_id` 由 `internal/server/envelope.go` 里的 Fuego 序列化钩子统一加：
-  钩子是唯一同时握有返回值与请求的位置，所以注册处不用再逐条包一层；
-  成功文案恒为 `ok`，201 与 200 的区别只由 `OptionDefaultStatusCode` 表达。
-- **成功信封改了要同时改文档**：Fuego 按 controller 的返回类型生成 2xx 的 schema，
-  钩子里包的信封它看不见，靠 `envelopeSuccessResponses` 事后补（同 `sanitizeErrorResponses`）。
-  漏补不报错，只会让文档写成一个裸对象；`internal/server/access_test.go` 的
-  `TestOpenAPISuccessEnvelope` 兜这一条。
-- `response.Fail` 只给中间件与错误序列化器（`internal/server/hooks.go`）用——它们在
-  Fuego 的 Flow 之外，拿不到 handler 的返回值，只能自己写响应。
+- **handler 只返回业务数据**：签名是 `(context.Context, *输入结构体) (*输出结构体, error)`，
+  输出结构体的 `Body` 字段固定为 `*humaframe.Envelope`（编译期由 `humaframe.Register` 钉住）。
+  信封、`request_id`（transformer 写入）与状态码（`DefaultStatus`，新建 201）由 humaframe 统一处理。
+- **成功信封改了要同时改文档**：huma 按 Output 类型生成 schema，成功响应的 `Body` 都是
+  `*humaframe.Envelope`，schema 与真实响应天然同源；失败响应统一指向 `ErrorBody` 组件
+  （`installErrorSchema`）。漂移不报错，只会让文档失真；`internal/server/access_test.go` 的
+  `TestOpenAPISuccessEnvelope` / `TestOpenAPIErrorSchema` 兜这两条。
+- `response.Fail` 只给中间件用——它们在 huma 的解析+handler 流程之外，拿不到 handler 的
+  返回值，只能自己写响应。
 - **每个对外函数带 `ctx context.Context`** 并一路传到底：超时与取消靠它传导到驱动层。
 - **软删除用 `model.DeletedAt`**，唯一索引把 `deleted_at` 排进去（`priority` 见 `model/user.go`）。
 - **跨表写入用 `repository.TxManager`**，不要在 service 里手写 `db.Begin()`。装配产物是
@@ -249,16 +249,16 @@ handler ──> service ──> repository ──> model
 1. `internal/model/xxx.go`：字段、索引、`TableName()`。
 2. `internal/bootstrap/app.go` 的 `models` 切片里登记（漏了会在首次写入时报 no such table）。
 3. `internal/repository/xxx.go`：接口 + 实现；通用 CRUD 用嵌入的 `Base[T]`，只写独有查询。
-4. `internal/dto/xxx.go`：`XxxItem`（响应）、`XxxCreateRequest`/`XxxUpdateRequest`（入参，带 binding 标签）、
-   `XxxListQuery`（嵌入 `PageQuery`）。
+4. `internal/dto/xxx.go`：`XxxItem`（响应）、`XxxCreateRequest`/`XxxUpdateRequest`（入参，带 huma schema 标签
+   `required`/`minLength`/`maxLength`；非必填字段 json 加 `omitempty`）、`XxxListQuery`（嵌入 `PageQuery`）。
 5. `internal/service/xxx.go`：接口 + `NewXxxService` + `XxxOption`；业务校验、事务、模型↔契约。
-6. `internal/handler/xxx.go`：`readBody`/`bindQuery`/`parseID` → 调 service → **直接返回业务数据**。
-   请求体走框架绑定（`readBody` → `c.Body()`），因此**校验器只有一个**：`handler.Validator()`
-   在 `server` 装配时用 `fuego.WithValidator` 注入；不要在别处再 `validator.New()`。
-   不要在这里包信封，也不要挑状态码。
-7. `internal/server/router.go`：把 handler 直接交给 `fuego.Get/Post/...`（信封是全局限定的，
-   不用逐条包装；新建另加 `OptionDefaultStatusCode(201)`），再用 `slices.Concat(doc(...), secured)`
-   复用「鉴权 + 安全声明 + 失败码」；管理端换成 `adminOnly`，其余失败码用 `errorResponses(409)` 补。
+6. `internal/handler/xxx.go`：输入是平铺结构体（`Body` 字段 + path/query/header 标签）→ 调 service →
+   **直接返回业务数据**（输出 `Body` 固定 `*humaframe.Envelope`）。校验在 huma 解析阶段按 schema
+   标签完成；不要在这里包信封，也不要挑状态码。
+7. `internal/server/router.go`：用 `humaframe.Register(api, huma.Operation{...}, handler)` 注册
+   （信封由签名约束，不用逐条包装；新建设 `DefaultStatus: http.StatusCreated`），失败码用
+   `humaErrResponse(...)`/`noteErr(...)` 逐条声明，鉴权操作加 `Security` + `humaAuthMW`；
+   管理端换成 `adminOnlyMW`。
    漏 `secured` 会把需要登录的接口变成公开接口，且不会报错——由 `internal/server/access_test.go`
    兜住，所以别删那个文件。
 8. 测试：至少覆盖 service 的校验分支；仓储的特殊查询补集成测试。

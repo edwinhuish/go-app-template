@@ -101,16 +101,16 @@ func TestWithMsgCopies(t *testing.T) {
 	}
 }
 
-// TestErrorImplementsStatusCode 断言 *Error 满足 Fuego 的 ErrorWithStatus。
+// TestErrorImplementsStatusCode 断言 *Error 满足 HTTP 层的错误状态码接口。
 //
-// 这条接口保证「即使自定义错误处理器被换掉、回落到框架默认的那个」，
-// 状态码也不会一律变成 500。用编译期断言以外的形式再验一次，避免有人删掉方法。
+// 这条接口保证「错误被透传到框架出口时」，状态码取自业务码推导而不是一律折 500。
+// 用编译期断言以外的形式再验一次，避免有人删掉方法。
 func TestErrorImplementsStatusCode(t *testing.T) {
 	var e any = errs.ErrForbidden
 	type statusCoder interface{ StatusCode() int }
 	sc, ok := e.(statusCoder)
 	if !ok {
-		t.Fatal("*errs.Error 不再实现 StatusCode()，Fuego 会把所有错误当 500")
+		t.Fatal("*errs.Error 不再实现 StatusCode()，状态码会一律折成 500")
 	}
 	if got := sc.StatusCode(); got != http.StatusForbidden {
 		t.Errorf("StatusCode() = %d，期望 403", got)

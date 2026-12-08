@@ -1,6 +1,6 @@
 // Package response 统一 HTTP 错误响应的写出口。
 //
-// 对外只有一种形状（成功那条在 internal/server/envelope.go 的序列化钩子里组装）：
+// 对外只有一种形状（成功那条由 handler 返回 humaframe.Envelope 统一组装）：
 //
 //	{"code":40101,"message":"...","request_id":"..."}
 //
@@ -11,8 +11,8 @@
 // 由调用方从 internal/ctxs 取来传进来。pkg 是叶子包，不 import internal
 // 下的其它包；把「存哪儿」的知识留在这里也会逼着它认识 HTTP 层的上下文。
 //
-// 它之所以还在，是因为中间件（鉴权、限流、恢复、体积上限）在 Fuego 的 Flow 之外：
-// 它们拿不到 handler 的返回值与错误，也没有错误序列化器可用，只能自己写响应体。
+// 它之所以还在，是因为中间件（鉴权、限流、恢复、体积上限）在 huma 的
+// 解析+handler 流程之外：它们拿不到 handler 的返回值与错误，只能自己写响应体。
 package response
 
 import (

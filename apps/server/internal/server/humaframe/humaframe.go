@@ -1,8 +1,7 @@
 // Package humaframe 是 huma 与本项目约定之间的接缝层。
 //
-// 迁移期间 Fuego 与 huma 并存（P3–P5 逐组切换路由），本包收口 huma 一侧
-// 的全部「项目约定」：统一信封、业务码映射、中文校验文案、request_id 注入。
-// 目标与 envelope.go（Fuego 侧）一致——handler 只返回业务数据，形状由这里统一。
+// 本包收口 huma 一侧的全部「项目约定」：统一信封、业务码映射、
+// 中文校验文案、request_id 注入——handler 只返回业务数据，形状由这里统一。
 //
 // 依赖方向：humaframe -> errs / ctxs / response / huma。
 // 它是 server 的子包，不是 internal/pkg 叶子（需要读 ctxs 取 request_id），
@@ -19,7 +18,7 @@ import (
 	"example.com/app/internal/pkg/errs"
 )
 
-// Envelope 是成功响应的线格式，与 Fuego 侧 envelope.go 的信封字段一一对应。
+// Envelope 是成功响应的线格式。
 //
 // 成功响应的 Output.Body 直接用它（指针 *Envelope）：huma 的 transformer
 // 收到的是 Output.Body 字段本身的值，指针才能被 transformer 原地改写
@@ -28,8 +27,8 @@ import (
 // Data 刻意不给 omitempty：空切片不能被省略（契约「list 空是 []」）。
 // RequestID 也不给：契约说成功体与失败体都带 request_id，字段不留缺省。
 //
-// 四个字段都显式 required：注册侧开了 FieldsOptionalByDefault（放宽「请求体
-// 字段可选」，与 validator 时代一致），但这条放宽不该漏到响应 schema——
+// 四个字段都显式 required：注册侧开了 FieldsOptionalByDefault（放宽请求体
+// 的必填要求），但这条放宽不该漏到响应 schema——
 // 成功响应恒带全四个字段，文档里写成可选会让前端照着写防御代码。
 type Envelope struct {
 	Code      int    `json:"code" required:"true"`
@@ -44,8 +43,8 @@ func OK(data any) *Envelope {
 }
 
 // envelopeError 是失败响应体：实现 huma.StatusError，GetStatus() 决定
-// 最终写出的 HTTP 状态码。字段与 response.ErrorBody 完全一致——迁移期间
-// 两条管道（Fuego 中间件 / huma 错误覆写）必须产出同一种形状。
+// 最终写出的 HTTP 状态码。字段与 response.ErrorBody 完全一致：成功与失败
+// 两条管道必须产出同一种形状。
 type envelopeError struct {
 	status    int
 	Code      int    `json:"code"`
@@ -135,7 +134,7 @@ func InstallErrorMapping() {
 }
 
 // defaultMessage 是码表对应状态码的默认中文文案，取自 errs 的码表错误，
-// 与 Fuego 侧 response.Fail 产出的一致。
+// 与 response.Fail 产出的一致。
 func defaultMessage(status int) string {
 	switch status {
 	case http.StatusBadRequest:
@@ -149,7 +148,7 @@ func defaultMessage(status int) string {
 	case http.StatusConflict:
 		return errs.ErrConflict.Msg
 	case http.StatusRequestEntityTooLarge:
-		// 与 Fuego 侧的 413 文案一致（error_handler.go 的同一口径）。
+		// 与既有 413 文案保持同一口径。
 		return "请求体过大"
 	case http.StatusUnprocessableEntity:
 		return "请求参数格式不正确"

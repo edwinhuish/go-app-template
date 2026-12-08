@@ -43,7 +43,7 @@ func newTestAPI(t *testing.T) *http.ServeMux {
 	// 并做 schema 校验，字段平铺在 Input 上等于没有请求体（200 直通）。
 	type in struct {
 		Body struct {
-			// 对应 binding:"required" + min=2：缺字段或空串都拒绝。
+			// 对应 required:"true" + minLength:"2"：缺字段或空串都拒绝。
 			Title string `json:"title" minLength:"2" required:"true"`
 		}
 	}
