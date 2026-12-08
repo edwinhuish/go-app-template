@@ -21,6 +21,7 @@ func TestCodeHTTPStatus(t *testing.T) {
 	}{
 		{errs.CodeOK, http.StatusOK},
 		{errs.CodeInvalidParam, http.StatusBadRequest},
+		{errs.CodeUnprocessable, http.StatusUnprocessableEntity},
 		{errs.CodeUnauthorized, http.StatusUnauthorized},
 		{errs.CodeForbidden, http.StatusForbidden},
 		{errs.CodeNotFound, http.StatusNotFound},

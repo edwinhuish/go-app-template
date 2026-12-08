@@ -17,8 +17,13 @@ const (
 	// CodeOK 表示成功。
 	CodeOK Code = 0
 
-	// CodeInvalidParam 参数错误（400）。
+	// CodeInvalidParam 参数错误（400）。业务侧主动判定的参数问题用这个。
 	CodeInvalidParam Code = 40001
+	// CodeUnprocessable 请求语义无法处理（422）：框架级校验失败——绑定/校验器
+	// 在进入业务逻辑之前就把请求拒了（字段缺失、类型不符、path 参数非法等）。
+	// 它与 40001 的分工：40001 是「业务规则说不行」，42201 是「请求本身格式就不对」，
+	// 两者由不同层产生，前端都按「展示 message」处理。
+	CodeUnprocessable Code = 42201
 	// CodeUnauthorized 未登录或登录态失效（401）。
 	CodeUnauthorized Code = 40101
 	// CodeForbidden 已登录但无权限（403）。
@@ -40,6 +45,8 @@ func (c Code) HTTPStatus() int {
 	switch c / 100 {
 	case 400:
 		return http.StatusBadRequest
+	case 422:
+		return http.StatusUnprocessableEntity
 	case 401:
 		return http.StatusUnauthorized
 	case 403:
@@ -122,8 +129,12 @@ var (
 	ErrInternal = New(CodeInternal, "服务器内部错误")
 )
 
-// BadRequest 构造参数错误。
+// BadRequest 构造参数错误（业务侧判定的 400）。
 func BadRequest(msg string) *Error { return New(CodeInvalidParam, msg) }
+
+// Unprocessable 构造框架级校验失败（422）。给 HTTP 层的绑定/校验管道用，
+// service 的业务校验不该用它。
+func Unprocessable(msg string) *Error { return New(CodeUnprocessable, msg) }
 
 // FromStatus 把 HTTP 状态码翻成本项目对应的业务错误（文案取码表里的默认值）。
 //
