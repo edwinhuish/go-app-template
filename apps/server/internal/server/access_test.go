@@ -383,11 +383,13 @@ func TestBindingTagIsEnforced(t *testing.T) {
 		})
 	}
 
-	// 登录入参同样受 binding 约束：缺密码是 400，而不是走到「密码错误」的 401。
+	// 登录入参同样受约束：缺密码不能走到「密码错误」的 401。
+	// auth 组已切 huma（P3）：校验失败走 huma 默认 422 + 业务码 42201（新契约）；
+	// notes 侧在 P4 切换时同样改断言，本用例整体改为 422 是那一步的既定动作。
 	status, _, doc := call(t, srv, http.MethodPost, "/api/v1/auth/login",
 		`{"username":"admin"}`, "")
-	if status != http.StatusBadRequest || doc["code"] != float64(40001) {
-		t.Errorf("登录缺密码 = %d / code %v，期望 400 / 40001", status, doc["code"])
+	if status != http.StatusUnprocessableEntity || doc["code"] != float64(42201) {
+		t.Errorf("登录缺密码 = %d / code %v，期望 422 / 42201", status, doc["code"])
 	}
 }
 

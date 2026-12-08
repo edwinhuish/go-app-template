@@ -13,12 +13,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-fuego/fuego"
 
 	"example.com/app/internal/config"
 	"example.com/app/internal/handler"
 	"example.com/app/internal/pkg/response"
+	"example.com/app/internal/server/humaframe"
 	"example.com/app/internal/server/middleware"
 )
 
@@ -72,7 +75,15 @@ func New(
 ) *Server {
 	fg := newFuegoServer(cfg, log, version)
 
-	registerRoutes(fg, log, h, auth, limiter)
+	// huma 侧 API 与 Fuego 共用同一个 mux：Go 1.22 的 ServeMux 按「方法 + 路径」
+	// 注册模式，两套路由互不踩脚。迁移期间（P3–P5）已切换的组在 huma 注册、
+	// 其余仍在 Fuego；文档路由暂由 Fuego 独家提供（huma 的 OpenAPIPath/DocsPath
+	// 置空，P5 启用），spec 里暂时缺 huma 这几条路径，405 兜底由 ServeMux 自己
+	// 接（路径已注册但方法不对时自动 405 + Allow），不依赖 spec。
+	humaframe.InstallErrorMapping()
+	humaAPI := humago.New(fg.Mux, humaframe.Config(cfg.App.Name+" API", version, "", ""))
+
+	registerRoutes(fg, humaAPI, log, h, auth, limiter)
 
 	// 文档路由最后注册：它自己也是两条路由，先注册会让它们排在业务路由之前，
 	// 出问题时不容易判断「文档是不是把业务路由盖住了」。
@@ -87,7 +98,9 @@ func New(
 	// 兜底处理器直接挂在 mux 上，不走 Fuego：它是基础设施而不是业务接口，
 	// 不该出现在文档里，也不该占用一个 operation。注册顺序放在最后，是为了
 	// 让它能看到全部已注册的路径——区分 404 与 405 要靠这份路径集合。
-	fg.Mux.Handle("/", notFound(newRouteIndex(fg.OpenAPI.Description())))
+	// huma 侧已注册的路由不在 Fuego spec 里，把它们的「路径 → 方法」并进来：
+	// auth 组切走后 GET /api/v1/auth/login 仍必须是 405 + Allow: POST。
+	fg.Mux.Handle("/", notFound(newRouteIndex(spec, humaAPI.OpenAPI().Paths)))
 
 	return &Server{
 		fg: fg,
@@ -189,9 +202,29 @@ func docsEnabled(cfg *config.Config) bool {
 // 权限漏写等于开了一条公开接口，失败码漏写等于文档少一页——
 // 两者都靠这一处集中表达，而不是散在 handler 里。
 func registerRoutes(
-	s *fuego.Server, log *slog.Logger, h Handlers, auth middleware.TokenVerifier,
-	limiter middleware.Limiter,
+	s *fuego.Server, api huma.API, log *slog.Logger, h Handlers,
+	auth middleware.TokenVerifier, limiter middleware.Limiter,
 ) {
+	// huma 侧的中间件形态：Operation.Middlewares 包住「解析 + 校验 + handler」
+	// 全流程（决策 D）——鉴权与限流必须先于读体发生，auth 失败时请求体根本
+	// 不会被解析。现有中间件是 net/http 形态（func(http.Handler) http.Handler），
+	// 在这里桥接：拒绝路径（401/403/429）中间件自己写完响应就返回，我们不调
+	// huma 的 next，解析阶段根本不会执行；放行路径中间件带着注入了身份的
+	// request 调哨兵 handler，把改写过的 ctx 通过 huma.WithContext 带回下游
+	// ——ctxs 的身份读写只有一份，handler 侧 ActorFrom 照常取到。
+	humaMW := func(next func(http.Handler) http.Handler) func(huma.Context, func(huma.Context)) {
+		return func(hctx huma.Context, hnext func(huma.Context)) {
+			r, w := humago.Unwrap(hctx)
+			var carried *http.Request
+			next(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+				carried = req
+			})).ServeHTTP(w, r)
+			if carried != nil {
+				hnext(huma.WithContext(hctx, carried.Context()))
+			}
+		}
+	}
+
 	// 需要登录的路由统一带：鉴权中间件、文档里的 security、以及最常见的失败码。
 	// 加同类接口时复用 secured，别自己拼 OptionMiddleware —— 漏挂不会报错。
 	secured := slices.Concat(
@@ -217,27 +250,63 @@ func registerRoutes(
 		doc("health", "存活检查", "system")...,
 	)
 
+	// —— auth 组已切 huma（P3）——
+	//
+	// 文档侧：security 声明与失败码逐条写在 operation 上，语义与 Fuego 时代的
+	// secured / errorResponses 完全一致；响应体统一是 humaframe.Envelope，
+	// schema 由 Register 的输出约束生成，不再需要「事后补 schema」。
+	humaSecurity := []map[string][]string{{securitySchemeBearer: {}}}
+	humaAuthMW := huma.Middlewares{humaMW(middleware.Auth(auth))}
+
 	// 登录是唯一一个「未登录也能触发 CPU 密集操作」的接口，单独按 IP 限流：
 	// 按用户名锁定拦得住「猜同一个账号」，拦不住「换着用户名刷」。
-	loginGuard := fuego.OptionMiddleware(
-		middleware.RateLimit(log, limiter, "login", loginRateLimit, loginRateWindow))
+	loginGuardHuma := huma.Middlewares{
+		humaMW(middleware.RateLimit(log, limiter, "login", loginRateLimit, loginRateWindow)),
+	}
 
-	fuego.Post(s, "/api/v1/auth/login", h.Auth.Login,
-		slices.Concat(
-			doc("login", "账号密码登录", "auth"),
-			[]fuego.RouteOption{loginGuard},
-			errorResponses(http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,
-				http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusGatewayTimeout),
-		)...,
-	)
+	humaframe.Register(api, huma.Operation{
+		OperationID: "login", Method: http.MethodPost, Path: "/api/v1/auth/login",
+		Summary: "账号密码登录", Tags: []string{"auth"},
+		Security:    humaSecurity,
+		Middlewares: loginGuardHuma,
+		Responses: map[string]*huma.Response{
+			"200": {Description: successResponseDescription},
+			"400": humaErrResponse(http.StatusBadRequest),
+			"401": humaErrResponse(http.StatusUnauthorized),
+			"403": humaErrResponse(http.StatusForbidden),
+			"429": humaErrResponse(http.StatusTooManyRequests),
+			"500": humaErrResponse(http.StatusInternalServerError),
+			"504": humaErrResponse(http.StatusGatewayTimeout),
+		},
+	}, h.Auth.Login)
 
-	fuego.Get(s, "/api/v1/auth/profile", h.Auth.Profile,
-		slices.Concat(doc("getProfile", "当前登录身份", "auth"), secured)...,
-	)
+	humaframe.Register(api, huma.Operation{
+		OperationID: "getProfile", Method: http.MethodGet, Path: "/api/v1/auth/profile",
+		Summary: "当前登录身份", Tags: []string{"auth"},
+		Security:    humaSecurity,
+		Middlewares: humaAuthMW,
+		Responses: map[string]*huma.Response{
+			"200": {Description: successResponseDescription},
+			"401": humaErrResponse(http.StatusUnauthorized),
+			"403": humaErrResponse(http.StatusForbidden),
+			"500": humaErrResponse(http.StatusInternalServerError),
+			"504": humaErrResponse(http.StatusGatewayTimeout),
+		},
+	}, h.Auth.Profile)
 
-	fuego.Post(s, "/api/v1/auth/logout", h.Auth.Logout,
-		slices.Concat(doc("logout", "登出并失效当前会话", "auth"), secured)...,
-	)
+	humaframe.Register(api, huma.Operation{
+		OperationID: "logout", Method: http.MethodPost, Path: "/api/v1/auth/logout",
+		Summary: "登出并失效当前会话", Tags: []string{"auth"},
+		Security:    humaSecurity,
+		Middlewares: humaAuthMW,
+		Responses: map[string]*huma.Response{
+			"200": {Description: successResponseDescription},
+			"401": humaErrResponse(http.StatusUnauthorized),
+			"403": humaErrResponse(http.StatusForbidden),
+			"500": humaErrResponse(http.StatusInternalServerError),
+			"504": humaErrResponse(http.StatusGatewayTimeout),
+		},
+	}, h.Auth.Logout)
 
 	fuego.Get(s, "/api/v1/notes", h.Note.List,
 		slices.Concat(
@@ -380,21 +449,36 @@ func sanitizeErrorResponses(spec *openapi3.T) {
 //
 // 兜底处理器挂在 mux 的 "/" 上，只能知道「没有路由接住这次请求」，不知道是
 // 路径不存在还是方法不对。模板取自 OpenAPI 文档，与路由注册同源；文档路由在
-// 生产只是不暴露，路径集合本身照样完整。
+// 生产只是不暴露，路径集合本身照样完整。迁移期间（P3–P5）路由分属两个框架，
+// 所以两个 spec 都要并进来，漏一个就会把「方法不对」错报成「地址不存在」。
 type routeIndex map[string][]string
 
-func newRouteIndex(spec *openapi3.T) routeIndex {
+func newRouteIndex(fuegoSpec *openapi3.T, humaPaths map[string]*huma.PathItem) routeIndex {
 	idx := make(routeIndex)
-	if spec == nil {
-		return idx
+	if fuegoSpec != nil {
+		for path, item := range fuegoSpec.Paths.Map() {
+			if item == nil {
+				continue
+			}
+			for method := range item.Operations() {
+				// 文档里的方法键是小写（get/post），Allow 头按约定写成大写。
+				idx[path] = append(idx[path], strings.ToUpper(method))
+			}
+		}
 	}
-	for path, item := range spec.Paths.Map() {
-		if item == nil {
+	for path, item := range humaPaths {
+		if item == nil || item.Get == nil && item.Post == nil && item.Put == nil &&
+			item.Delete == nil && item.Head == nil && item.Options == nil {
 			continue
 		}
-		for method := range item.Operations() {
-			// 文档里的方法键是小写（get/post），Allow 头按约定写成大写。
-			idx[path] = append(idx[path], strings.ToUpper(method))
+		for method, op := range map[string]*huma.Operation{
+			http.MethodGet: item.Get, http.MethodPost: item.Post,
+			http.MethodPut: item.Put, http.MethodDelete: item.Delete,
+			http.MethodHead: item.Head, http.MethodOptions: item.Options,
+		} {
+			if op != nil {
+				idx[path] = append(idx[path], method)
+			}
 		}
 	}
 	return idx
@@ -459,4 +543,21 @@ func notFound(idx routeIndex) http.HandlerFunc {
 func described(s *openapi3.Schema, desc string) *openapi3.Schema {
 	s.Description = desc
 	return s
+}
+
+// successResponseDescription 是 huma 路由成功响应在文档里的口径，
+// 与 Fuego 侧 envelopeSuccessResponses 补出来的口径一致。
+var successResponseDescription = "成功（code 0），响应体是 {code,message,data,request_id} 统一信封"
+
+// humaErrResponse 为 huma operation 声明一条失败响应：文案取自码表口径，
+// 内容类型固定 JSON。schema 在 P5 启用 huma 文档路由时才真正暴露给消费方，
+// 这里先与 Fuego 侧 errorResponses 保持同一份文案来源。
+func humaErrResponse(status int) *huma.Response {
+	desc := errorResponseDescriptions[status]
+	return &huma.Response{
+		Description: desc,
+		Content: map[string]*huma.MediaType{
+			"application/json": {},
+		},
+	}
 }
