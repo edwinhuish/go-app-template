@@ -20,22 +20,15 @@ type NoteFilter struct {
 	OwnerID uint
 }
 
-// NoteRepository 是示例实体的数据访问接口。
-type NoteRepository interface {
-	Create(ctx context.Context, m *model.Note) error
-	FindByID(ctx context.Context, id uint) (*model.Note, error)
-	UpdateFields(ctx context.Context, id uint, fields map[string]any) error
-	DeleteByID(ctx context.Context, id uint) error
-	Paginate(ctx context.Context, p Pagination, f NoteFilter) ([]model.Note, int64, error)
-	ExistsByTitle(ctx context.Context, title string, excludeID uint) (bool, error)
-}
+// NoteRepository 接口已搬到 service 包（consumer-side interface），
+// 与 UserRepository 的迁移理由一致，此处不再重复。
 
 type noteRepository struct {
 	*Base[model.Note]
 }
 
-// NewNoteRepository 构造示例实体仓储。
-func NewNoteRepository(db *gorm.DB) NoteRepository {
+// NewNoteRepository 构造示例实体仓储。返回具体类型：接口由调用方按需声明。
+func NewNoteRepository(db *gorm.DB) *noteRepository {
 	return &noteRepository{Base: NewBase[model.Note](db)}
 }
 

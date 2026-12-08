@@ -20,7 +20,6 @@ import (
 	"example.com/app/internal/handler"
 	"example.com/app/internal/pkg/response"
 	"example.com/app/internal/server/middleware"
-	"example.com/app/internal/service"
 )
 
 // Handlers 汇总所有 HTTP handler，由 bootstrap 注入。
@@ -68,7 +67,7 @@ func (s *Server) Handler() http.Handler { return s.handler }
 //
 // version 只用于文档里的版本号，与二进制自己的 -version 同源。
 func New(
-	cfg *config.Config, log *slog.Logger, auth service.AuthService,
+	cfg *config.Config, log *slog.Logger, auth middleware.TokenVerifier,
 	limiter middleware.Limiter, h Handlers, version string,
 ) *Server {
 	fg := newFuegoServer(cfg, log, version)
@@ -190,7 +189,7 @@ func docsEnabled(cfg *config.Config) bool {
 // 权限漏写等于开了一条公开接口，失败码漏写等于文档少一页——
 // 两者都靠这一处集中表达，而不是散在 handler 里。
 func registerRoutes(
-	s *fuego.Server, log *slog.Logger, h Handlers, auth service.AuthService,
+	s *fuego.Server, log *slog.Logger, h Handlers, auth middleware.TokenVerifier,
 	limiter middleware.Limiter,
 ) {
 	// 需要登录的路由统一带：鉴权中间件、文档里的 security、以及最常见的失败码。

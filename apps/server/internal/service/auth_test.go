@@ -119,7 +119,9 @@ func (c *fakeCache) Driver() string             { return "fake" }
 func (c *fakeCache) Close() error               { return nil }
 
 // newAuthFixture 装配一个用假仓储与假缓存驱动的鉴权服务。
-func newAuthFixture() (AuthService, *fakeUserRepo, *fakeCache) {
+// 返回 *authService 具体类型：接口已归调用方（handler/middleware）定义，
+// 本包测试的是实现自身的行为，用具体类型即可。
+func newAuthFixture() (*authService, *fakeUserRepo, *fakeCache) {
 	repo := newFakeUserRepo()
 	c := newFakeCache()
 	svc := NewAuthService(repo, c, AuthConfig{Secret: testSecret, Expire: time.Hour, MaxLoginFail: 5})

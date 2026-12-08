@@ -4,7 +4,6 @@ import (
 	"github.com/go-fuego/fuego"
 
 	"example.com/app/internal/dto"
-	"example.com/app/internal/service"
 )
 
 // NoteHandler 是示例实体的 HTTP 适配层。
@@ -12,12 +11,13 @@ import (
 // 每个方法只做三件事：解析参数、调 service、返回业务数据或错误。
 // 信封、request_id、状态码由 server 层的序列化钩子统一处理（internal/server/envelope.go），
 // 所以这里看不到 response.* 的痕迹。
+// NoteService 是本包定义的消费接口（见 ports.go），不是 service 包导出的。
 type NoteHandler struct {
-	notes service.NoteService
+	notes NoteService
 }
 
 // NewNoteHandler 构造示例 handler。
-func NewNoteHandler(notes service.NoteService) *NoteHandler {
+func NewNoteHandler(notes NoteService) *NoteHandler {
 	return &NoteHandler{notes: notes}
 }
 

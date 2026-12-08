@@ -12,17 +12,8 @@ import (
 	"example.com/app/internal/repository"
 )
 
-// NoteService 是示例实体的业务接口。
-//
-// 接口而不是具体类型：handler 只依赖它，测试里可以换成假实现，
-// 将来拆服务时也只需要换装配。
-type NoteService interface {
-	List(ctx context.Context, q dto.NoteListQuery) (*dto.PageResult[dto.NoteItem], error)
-	Get(ctx context.Context, id uint) (*dto.NoteItem, error)
-	Create(ctx context.Context, req dto.NoteCreateRequest) (*dto.NoteItem, error)
-	Update(ctx context.Context, id uint, req dto.NoteUpdateRequest) (*dto.NoteItem, error)
-	Delete(ctx context.Context, id uint) error
-}
+// NoteService 接口由调用方（handler 包）定义；本包只提供实现与构造函数。
+// Option/WithNoteLogger 保留在此：它们是本服务的可调参数，不是接口的一部分。
 
 // NoteOption 是示例服务的可选依赖。
 type NoteOption = Option[noteService]
@@ -33,12 +24,13 @@ func WithNoteLogger(l *slog.Logger) NoteOption {
 }
 
 type noteService struct {
-	notes repository.NoteRepository
+	notes NoteStore
 	log   *slog.Logger
 }
 
-// NewNoteService 构造示例服务。
-func NewNoteService(notes repository.NoteRepository, opts ...NoteOption) NoteService {
+// NewNoteService 构造示例服务。返回具体类型：接口归调用方定义
+// （accept interface, return struct），调用方按自己用到的能力声明接口。
+func NewNoteService(notes NoteStore, opts ...NoteOption) *noteService {
 	s := &noteService{notes: notes, log: slog.Default()}
 	for _, opt := range opts {
 		opt(s)

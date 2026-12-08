@@ -25,8 +25,15 @@ import (
 
 type fixture struct {
 	db    *gorm.DB
-	notes repository.NoteRepository
+	notes noteStore // NewNoteRepository 的返回类型已不再有导出接口，用本文件声明的最小接口承接
 	txs   repository.TxManager
+}
+
+// noteStore 只声明本文件用到的能力：接口归调用方定义（这里就是本测试文件），
+// 不再依赖已移走的 NoteRepository 大接口。
+type noteStore interface {
+	Create(ctx context.Context, m *model.Note) error
+	Paginate(ctx context.Context, p repository.Pagination, f repository.NoteFilter) ([]model.Note, int64, error)
 }
 
 // count 返回当前未删除的示例记录数（软删除的会被 gorm 自动排除）。
@@ -57,6 +64,7 @@ func newFixture(t *testing.T) fixture {
 		t.Fatalf("建表: %v", err)
 	}
 
+	// 具体类型（接口已归 service 包定义），外部测试直接持有实现。
 	return fixture{db: db, notes: repository.NewNoteRepository(db), txs: repository.NewTxManager(db)}
 }
 

@@ -17,7 +17,6 @@ import (
 	"example.com/app/internal/dto"
 	"example.com/app/internal/infra/cache"
 	"example.com/app/internal/pkg/errs"
-	"example.com/app/internal/repository"
 )
 
 const (
@@ -55,13 +54,9 @@ type AuthConfig struct {
 	LoginFailWindow time.Duration
 }
 
-// AuthService 定义登录、登出、令牌校验。
-type AuthService interface {
-	Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error)
-	Logout(ctx context.Context, tokenID string) error
-	Verify(ctx context.Context, token string) (*ctxs.Principal, error)
-	HashPassword(plain string) (string, error)
-}
+// AuthService 接口由调用方（handler / middleware 包）各自定义；本包只提供
+// 实现与构造函数。middleware 只需要 Verify，handler 需要全部四个方法——
+// 一份大接口塞给两个消费方，等于强迫其中一个依赖自己用不到的方法。
 
 // AuthOption 是鉴权服务的可选依赖。
 type AuthOption = Option[authService]
@@ -72,7 +67,7 @@ func WithAuthLogger(l *slog.Logger) AuthOption {
 }
 
 type authService struct {
-	users    repository.UserRepository
+	users    UserStore
 	sessions cache.Cache
 	cfg      AuthConfig
 	log      *slog.Logger
@@ -80,10 +75,10 @@ type authService struct {
 	dummyHash []byte
 }
 
-// NewAuthService 构造鉴权服务。
+// NewAuthService 构造鉴权服务。返回具体类型：接口归调用方定义。
 func NewAuthService(
-	users repository.UserRepository, sessions cache.Cache, cfg AuthConfig, opts ...AuthOption,
-) AuthService {
+	users UserStore, sessions cache.Cache, cfg AuthConfig, opts ...AuthOption,
+) *authService {
 	if cfg.Expire <= 0 {
 		cfg.Expire = 24 * time.Hour
 	}

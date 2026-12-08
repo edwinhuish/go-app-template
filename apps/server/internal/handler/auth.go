@@ -6,16 +6,16 @@ import (
 	"example.com/app/internal/ctxs"
 	"example.com/app/internal/dto"
 	"example.com/app/internal/pkg/errs"
-	"example.com/app/internal/service"
 )
 
 // AuthHandler 处理登录、登出与当前身份查询。
+// AuthService 是本包定义的消费接口（见 ports.go），不是 service 包导出的。
 type AuthHandler struct {
-	auth service.AuthService
+	auth AuthService
 }
 
 // NewAuthHandler 构造鉴权 handler。
-func NewAuthHandler(auth service.AuthService) *AuthHandler {
+func NewAuthHandler(auth AuthService) *AuthHandler {
 	return &AuthHandler{auth: auth}
 }
 

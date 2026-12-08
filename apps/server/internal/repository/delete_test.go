@@ -25,7 +25,9 @@ import (
 	"example.com/app/internal/pkg/errs"
 )
 
-func newDeleteFixture(t *testing.T) (*gorm.DB, NoteRepository) {
+// fixture 返回具体仓储类型：NoteRepository 接口已归 service 包定义，
+// 本文件测的是实现内部行为，直接用具体类型。
+func newDeleteFixture(t *testing.T) (*gorm.DB, *noteRepository) {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)",

@@ -19,7 +19,17 @@ import (
 	"example.com/app/internal/model"
 	"example.com/app/internal/repository"
 	"example.com/app/internal/server"
+	"example.com/app/internal/server/middleware"
 	"example.com/app/internal/service"
+)
+
+// 编译期钉住装配关系：NewAuthService 返回的具体类型要同时满足
+// handler 的完整鉴权接口与 middleware 的最小校验接口。方法集变了，
+// 这里第一个红，而不是等到请求打进来。authService 是未导出类型，
+// 用 NewAuthService 的返回值表达式来断言。
+var (
+	_ handler.AuthService      = service.NewAuthService(nil, nil, service.AuthConfig{})
+	_ middleware.TokenVerifier = service.NewAuthService(nil, nil, service.AuthConfig{})
 )
 
 // App 持有进程级资源，供 main 启动与优雅退出使用。
@@ -93,8 +103,7 @@ func New(cfg *config.Config, version string) (*App, error) {
 	// ---- HTTP 层 ----
 	// 缓存同时交给 HTTP 层做限流计数：登录接口按 IP 分桶，计数与会话共享同一套存储，
 	// 切 redis 之后多实例也共用一份。
-	httpServer := server.New(cfg, log, authSvc, c, server.Handlers{
-		Auth: handler.NewAuthHandler(authSvc),
+	httpServer := server.New(cfg, log, authSvc, c, server.Handlers{Auth: handler.NewAuthHandler(authSvc),
 		Note: handler.NewNoteHandler(noteSvc),
 		User: handler.NewUserHandler(userSvc),
 	}, version)

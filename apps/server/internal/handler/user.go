@@ -4,16 +4,16 @@ import (
 	"github.com/go-fuego/fuego"
 
 	"example.com/app/internal/dto"
-	"example.com/app/internal/service"
 )
 
 // UserHandler 是账号目录的 HTTP 适配层。
+// UserService 是本包定义的消费接口（见 ports.go），不是 service 包导出的。
 type UserHandler struct {
-	users service.UserService
+	users UserService
 }
 
 // NewUserHandler 构造账号 handler。
-func NewUserHandler(users service.UserService) *UserHandler {
+func NewUserHandler(users UserService) *UserHandler {
 	return &UserHandler{users: users}
 }
 

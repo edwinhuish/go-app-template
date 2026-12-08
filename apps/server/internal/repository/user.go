@@ -11,23 +11,17 @@ import (
 	"example.com/app/internal/pkg/errs"
 )
 
-// UserRepository 是账号的数据访问接口。
-//
-// 接口定义在消费者（service）所依赖的这一侧，实现细节不外露；
-// 嵌入的 Base 已经提供 Create / FindByID / DeleteByID 等通用方法。
-type UserRepository interface {
-	Create(ctx context.Context, u *model.User) error
-	FindByID(ctx context.Context, id uint) (*model.User, error)
-	FindByUsername(ctx context.Context, username string) (*model.User, error)
-	List(ctx context.Context) ([]model.User, error)
-}
+// UserRepository 与 NoteRepository 已搬到 service 包：接口归调用方定义
+//（consumer-side interface），repository 只提供实现与构造函数。
+// 依赖方向见 service 包注释——service 声明自己需要什么，repo 照着实现。
 
 type userRepository struct {
 	*Base[model.User]
 }
 
-// NewUserRepository 构造账号仓储。
-func NewUserRepository(db *gorm.DB) UserRepository {
+// NewUserRepository 构造账号仓储。返回具体类型：接口由调用方按需声明，
+// 这里返回接口会迫使调用方依赖本包的类型选择。
+func NewUserRepository(db *gorm.DB) *userRepository {
 	return &userRepository{Base: NewBase[model.User](db)}
 }
 
