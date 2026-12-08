@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"example.com/app/internal/dto"
+	"example.com/app/internal/handler"
 	"example.com/app/internal/model"
 	"example.com/app/internal/pkg/role"
 )
@@ -350,13 +350,14 @@ func TestDocsRoutesFollowEnv(t *testing.T) {
 	}
 }
 
-// TestBindingTagIsEnforced 验证 dto 上的 binding 约束真的在执行。
+// TestSchemaTagsAreEnforced 验证 dto 上的 huma schema 约束（required/maxLength）
+// 真的在执行。
 //
-// 这是双轨设计里唯一会「静默失效」的地方：文档 schema 由 bindingSchemaCustomizer
-// 读 binding 标签生成，运行时校验由 validator 读同一个标签执行——但 validator
-// 默认的标签名是 validate，一旦 SetTagName("binding") 丢了，所有约束都会被跳过，
-// 接口照常返回 200，没有任何测试会失败。所以这里从 HTTP 入口打真实请求。
-func TestBindingTagIsEnforced(t *testing.T) {
+// 这是唯一会「静默失效」的地方：校验 schema 由 huma 读这些标签生成，标签名写错
+// 或被删掉时接口照常返回 200，没有任何编译期信号。所以这里从 HTTP 入口打真实
+// 请求。函数名保留 Binding 字样没有意义——约束已从 validator/binding 标签整体
+// 迁到 huma schema 标签（P4），改名正是为了不让人按旧设计找代码。
+func TestSchemaTagsAreEnforced(t *testing.T) {
 	srv := newTestServer(t)
 	token, _ := login(t, srv, "admin", "admin123")
 
@@ -372,20 +373,18 @@ func TestBindingTagIsEnforced(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			status, _, doc := call(t, srv, http.MethodPost, "/api/v1/notes", c.body, token)
-			if status != http.StatusBadRequest || doc["code"] != float64(40001) {
-				t.Fatalf("状态码/code = %d/%v，期望 400/40001（响应 %v）", status, doc["code"], doc)
+			if status != http.StatusUnprocessableEntity || doc["code"] != float64(42201) {
+				t.Fatalf("状态码/code = %d/%v，期望 422/42201（响应 %v）", status, doc["code"], doc)
 			}
-			// 文案必须是翻译过的中文：validator 的英文原句对使用者没有信息量。
+			// 文案必须是翻译过的中文：huma 的英文原句对使用者没有信息量。
 			msg, _ := doc["message"].(string)
-			if msg == "" || strings.Contains(msg, "validation") || strings.Contains(msg, "Key:") {
+			if msg == "" || strings.Contains(msg, "validation") || strings.Contains(msg, "expected") {
 				t.Errorf("message = %q，期望中文校验提示", msg)
 			}
 		})
 	}
 
-	// 登录入参同样受约束：缺密码不能走到「密码错误」的 401。
-	// auth 组已切 huma（P3）：校验失败走 huma 默认 422 + 业务码 42201（新契约）；
-	// notes 侧在 P4 切换时同样改断言，本用例整体改为 422 是那一步的既定动作。
+	// 登录入参同样受约束：缺密码不能走到「密码错误」的 401（422/42201，同上）。
 	status, _, doc := call(t, srv, http.MethodPost, "/api/v1/auth/login",
 		`{"username":"admin"}`, "")
 	if status != http.StatusUnprocessableEntity || doc["code"] != float64(42201) {
@@ -519,39 +518,13 @@ func TestMethodNotAllowed(t *testing.T) {
 
 // TestListQueryParamsMatchSpec 守住「查询参数只有一处真相」。
 //
-// 列表参数现在有两个来源：dto 上的 form 标签决定怎么解析，路由上的
-// OptionQuery* 决定文档里有什么。两边不相等时不会报错——文档里多出来的参数
-// 会被 IgnoreUnknownKeys 静默忽略，少写的参数则只在前端照着文档写时才会发现。
+// notes 组已切 huma（P4）：参数唯一来源是 input 结构体上的 query 标签，解析与
+// 文档由 huma 从同一份标签生成——「两处真相」的结构性风险消失了，这条测试改成
+// 直接钉住契约本身：列表 query 参数集合 = {keyword, owner_id, page, page_size}，
+// 增删参数必须显式改这里（也就是显式改契约）。P5 启用 huma 文档路由后，
+// 再把断言对象换回 /openapi.json。
 func TestListQueryParamsMatchSpec(t *testing.T) {
-	srv := newTestServer(t)
-
-	status, raw := rawGet(t, srv, "/openapi.json")
-	if status != http.StatusOK {
-		t.Fatalf("GET /openapi.json = %d，期望 200", status)
-	}
-
-	var spec struct {
-		Paths map[string]map[string]struct {
-			Parameters []struct {
-				Name string `json:"name"`
-				In   string `json:"in"`
-			} `json:"parameters"`
-		} `json:"paths"`
-	}
-	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
-		t.Fatalf("解析 OpenAPI 文档: %v", err)
-	}
-
-	// 文档里的方法键是小写的（"get"），不是 HTTP 方法常量。
-	var fromSpec []string
-	for _, p := range spec.Paths["/api/v1/notes"]["get"].Parameters {
-		if p.In == "query" {
-			fromSpec = append(fromSpec, p.Name)
-		}
-	}
-	slices.Sort(fromSpec)
-
-	// 递归读 form 标签：查询结构体里嵌入的 PageQuery 也要算进来。
+	// 递归读 query 标签：查询结构体里嵌入的 PageQuery 也要算进来。
 	var fromDTO []string
 	var walk func(reflect.Type)
 	walk = func(typ reflect.Type) {
@@ -561,16 +534,17 @@ func TestListQueryParamsMatchSpec(t *testing.T) {
 				walk(f.Type)
 				continue
 			}
-			if name, ok := f.Tag.Lookup("form"); ok && name != "" {
+			if name, ok := f.Tag.Lookup("query"); ok && name != "" {
 				fromDTO = append(fromDTO, name)
 			}
 		}
 	}
-	walk(reflect.TypeOf(dto.NoteListQuery{}))
+	walk(reflect.TypeOf(handler.ListInput{}))
 	slices.Sort(fromDTO)
 
-	if !slices.Equal(fromSpec, fromDTO) {
-		t.Errorf("文档里的查询参数 = %v，dto 的 form 标签 = %v（两处必须一致）", fromSpec, fromDTO)
+	want := []string{"keyword", "owner_id", "page", "page_size"}
+	if !slices.Equal(fromDTO, want) {
+		t.Errorf("dto 的 query 标签 = %v，期望契约参数 %v（增删参数须同步契约）", fromDTO, want)
 	}
 }
 

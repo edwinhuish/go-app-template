@@ -144,7 +144,10 @@ func defaultMessage(status int) string {
 		return errs.ErrNotFound.Msg
 	case http.StatusConflict:
 		return errs.ErrConflict.Msg
-	case http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+	case http.StatusRequestEntityTooLarge:
+		// 与 Fuego 侧的 413 文案一致（error_handler.go 的同一口径）。
+		return "请求体过大"
+	case http.StatusUnprocessableEntity:
 		return "请求参数格式不正确"
 	}
 	return errs.ErrInternal.Msg

@@ -1,11 +1,12 @@
 package handler
 
-// 本文件守住 handler 层三个「翻译器」：校验错误 → 中文文案、路径参数 → ID、
-// Content-Type → 是否 JSON。
+// 本文件守住 handler 层的「翻译器」：校验错误 → 中文文案、Content-Type → 是否 JSON。
 //
-// 三者都只在边界上出错：文案错了用户看不懂，ID 解析错了会查错记录，
-// Content-Type 放行了会走到框架的类型断言里 panic。端到端用例只覆盖到其中
-// 一两条分支，其余靠这里逐个点名。
+// 两者都只在边界上出错：文案错了用户看不懂，Content-Type 放行了会走到框架的
+// 类型断言里 panic。端到端用例只覆盖到其中一两条分支，其余靠这里逐个点名。
+//
+// 路径参数 → ID 的翻译器（parseID）在 P4 随 huma 切换退役：id 由 huma 按
+// uint 解析，0 的拦截移入 note.go 的 parsePathID。
 
 import (
 	"errors"
@@ -80,24 +81,6 @@ func TestValidationMessage(t *testing.T) {
 
 	if got := validationMessage(errors.New("不是校验错误")); got != "请求参数格式不正确" {
 		t.Errorf("非校验错误的文案 = %q，期望兜底文案", got)
-	}
-}
-
-// TestParseID 覆盖 0、非数字、负数与溢出：它们都必须是 400，而不是「查不到」的 404。
-func TestParseID(t *testing.T) {
-	valid := map[string]uint{"1": 1, "42": 42}
-	for raw, want := range valid {
-		got, err := parseID(raw)
-		if err != nil || got != want {
-			t.Errorf("parseID(%q) = %d, %v；期望 %d, nil", raw, got, err, want)
-		}
-	}
-
-	invalid := []string{"", "0", "abc", "-1", "1.5", "99999999999999999999"}
-	for _, raw := range invalid {
-		if _, err := parseID(raw); err == nil {
-			t.Errorf("parseID(%q) 通过了，期望报参数错误", raw)
-		}
 	}
 }
 

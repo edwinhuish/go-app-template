@@ -47,7 +47,7 @@ func (s *noteService) List(
 	}
 	q.Normalize()
 
-	filter := repository.NoteFilter{Keyword: q.Keyword, OwnerID: q.OwnerID}
+	filter := repository.NoteFilter{Keyword: q.Keyword, OwnerID: uint(q.OwnerID)}
 	// 非管理员的数据范围由身份决定，不由 query 决定：否则传一个 owner_id
 	// 就能把「只能看自己的」这条规则降级成一句注释。管理员的 owner_id 仍当筛选条件。
 	if !role.SeesAllData(actor.Role) {

@@ -225,16 +225,6 @@ func registerRoutes(
 		}
 	}
 
-	// 需要登录的路由统一带：鉴权中间件、文档里的 security、以及最常见的失败码。
-	// 加同类接口时复用 secured，别自己拼 OptionMiddleware —— 漏挂不会报错。
-	secured := slices.Concat(
-		[]fuego.RouteOption{
-			fuego.OptionMiddleware(middleware.Auth(auth)),
-			fuego.OptionSecurity(openapi3.SecurityRequirement{securitySchemeBearer: {}}),
-		},
-		errorResponses(http.StatusBadRequest, http.StatusUnauthorized,
-			http.StatusInternalServerError, http.StatusGatewayTimeout),
-	)
 	// 管理端：先校验令牌、再校验角色，所以 Auth 写在 Chain 的前面（外层）。
 	adminOnly := slices.Concat(
 		[]fuego.RouteOption{
@@ -250,7 +240,7 @@ func registerRoutes(
 		doc("health", "存活检查", "system")...,
 	)
 
-	// —— auth 组已切 huma（P3）——
+	// —— auth / notes 组已切 huma（P3/P4）——
 	//
 	// 文档侧：security 声明与失败码逐条写在 operation 上，语义与 Fuego 时代的
 	// secured / errorResponses 完全一致；响应体统一是 humaframe.Envelope，
@@ -308,44 +298,66 @@ func registerRoutes(
 		},
 	}, h.Auth.Logout)
 
-	fuego.Get(s, "/api/v1/notes", h.Note.List,
-		slices.Concat(
-			doc("listNotes", "分页查询示例记录", "note"),
-			secured,
-			[]fuego.RouteOption{
-				fuego.OptionQueryInt("page", "页码，从 1 开始；非数字或小于 1 均归 1"),
-				fuego.OptionQueryInt("page_size", "每页条数，默认 20；非数字归默认，超过 200 截断"),
-				fuego.OptionQuery("keyword", "标题关键字，空表示不过滤；按字面包含匹配，% 与 _ 不是通配符"),
-				fuego.OptionQueryInt("owner_id", "按创建者筛选，0 表示不过滤；非管理员只能看到自己的记录"),
-			},
-		)...,
-	)
+	// —— notes 组已切 huma（P4）——
+	//
+	// 与 auth 组同一套约定：security + 失败码逐条声明；422（huma 校验默认）
+	// 是新契约，取代 Fuego 时代的 400/40001。
+	noteErr := func(codes ...int) map[string]*huma.Response {
+		res := map[string]*huma.Response{
+			"200": {Description: successResponseDescription},
+			"401": humaErrResponse(http.StatusUnauthorized),
+			"403": humaErrResponse(http.StatusForbidden),
+			"422": humaErrResponse(http.StatusUnprocessableEntity),
+			"500": humaErrResponse(http.StatusInternalServerError),
+			"504": humaErrResponse(http.StatusGatewayTimeout),
+		}
+		for _, c := range codes {
+			res[strconv.Itoa(c)] = humaErrResponse(c)
+		}
+		return res
+	}
 
-	// 新建不需要任何额外的响应包装：信封由序列化钩子统一加（见 envelope.go），
-	// 201 由 OptionDefaultStatusCode 单独表达（状态码属于 HTTP 语义，文案不属于）。
-	fuego.Post(s, "/api/v1/notes", h.Note.Create,
-		slices.Concat(
-			doc("createNote", "新建示例记录", "note"),
-			[]fuego.RouteOption{fuego.OptionDefaultStatusCode(http.StatusCreated)},
-			secured,
-			errorResponses(http.StatusConflict),
-		)...,
-	)
+	humaframe.Register(api, huma.Operation{
+		OperationID: "listNotes", Method: http.MethodGet, Path: "/api/v1/notes",
+		Summary: "分页查询示例记录", Tags: []string{"note"},
+		Security:    humaSecurity,
+		Middlewares: humaAuthMW,
+		Responses:   noteErr(http.StatusNotFound),
+	}, h.Note.List)
 
-	fuego.Get(s, "/api/v1/notes/{id}", h.Note.Get,
-		slices.Concat(doc("getNote", "按 ID 查询示例记录", "note"), secured,
-			errorResponses(http.StatusNotFound))...,
-	)
+	// 201 由 default 声明：状态码属于 HTTP 语义，信封文案不变。
+	humaframe.Register(api, huma.Operation{
+		OperationID: "createNote", Method: http.MethodPost, Path: "/api/v1/notes",
+		Summary: "新建示例记录", Tags: []string{"note"},
+		Security:      humaSecurity,
+		Middlewares:   humaAuthMW,
+		DefaultStatus: http.StatusCreated,
+		Responses:     noteErr(http.StatusConflict),
+	}, h.Note.Create)
 
-	fuego.Put(s, "/api/v1/notes/{id}", h.Note.Update,
-		slices.Concat(doc("updateNote", "更新示例记录（可选乐观锁）", "note"), secured,
-			errorResponses(http.StatusNotFound, http.StatusConflict))...,
-	)
+	humaframe.Register(api, huma.Operation{
+		OperationID: "getNote", Method: http.MethodGet, Path: "/api/v1/notes/{id}",
+		Summary: "按 ID 查询示例记录", Tags: []string{"note"},
+		Security:    humaSecurity,
+		Middlewares: humaAuthMW,
+		Responses:   noteErr(http.StatusNotFound),
+	}, h.Note.Get)
 
-	fuego.Delete(s, "/api/v1/notes/{id}", h.Note.Delete,
-		slices.Concat(doc("deleteNote", "软删除示例记录", "note"), secured,
-			errorResponses(http.StatusNotFound))...,
-	)
+	humaframe.Register(api, huma.Operation{
+		OperationID: "updateNote", Method: http.MethodPut, Path: "/api/v1/notes/{id}",
+		Summary: "更新示例记录（可选乐观锁）", Tags: []string{"note"},
+		Security:    humaSecurity,
+		Middlewares: humaAuthMW,
+		Responses:   noteErr(http.StatusNotFound, http.StatusConflict),
+	}, h.Note.Update)
+
+	humaframe.Register(api, huma.Operation{
+		OperationID: "deleteNote", Method: http.MethodDelete, Path: "/api/v1/notes/{id}",
+		Summary: "软删除示例记录", Tags: []string{"note"},
+		Security:    humaSecurity,
+		Middlewares: humaAuthMW,
+		Responses:   noteErr(http.StatusNotFound),
+	}, h.Note.Delete)
 
 	fuego.Get(s, "/api/v1/users", h.User.List,
 		slices.Concat(doc("listUsers", "账号目录（仅管理员）", "user"), adminOnly)...,

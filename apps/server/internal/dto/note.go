@@ -12,19 +12,23 @@ type NoteItem struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// NoteListQuery 是列表查询参数。嵌入 PageQuery 后 form 标签会被一并解析。
+// NoteListQuery 是列表查询条件（service 视角）：嵌入 PageQuery，
+// owner_id 用 LenientInt——非数字退化为 0（不过滤），与分页同一容错口径。
+// query 解析在 handler 的 input 结构体上完成，这里只承接转换后的值。
 type NoteListQuery struct {
 	PageQuery
-	OwnerID uint `form:"owner_id"`
+	OwnerID LenientInt
 }
 
 // NoteCreateRequest 是新建入参。
+//
+// 校验用 huma 的 schema 标签（required/minLength/maxLength），与 auth 组一致：
+// huma 只认这套标签生成校验 schema，binding 标签不再参与运行时校验。
+// Content 不是必填，所以加 omitempty 让文档里的 required 与校验语义一致。
+// 这类只在请求方向使用的结构体不会被序列化成响应，omitempty 不改变对外线格式。
 type NoteCreateRequest struct {
-	Title string `json:"title" binding:"required,min=1,max=128"`
-	// Content 不是必填（binding 里没有 required），所以加 omitempty 让文档里的
-	// required 与校验语义一致。这类只在请求方向使用的结构体不会被序列化成响应，
-	// omitempty 不改变对外线格式。
-	Content string `json:"content,omitempty" binding:"max=20000"`
+	Title   string `json:"title" required:"true" minLength:"1" maxLength:"128"`
+	Content string `json:"content,omitempty" maxLength:"20000"`
 }
 
 // NoteUpdateRequest 是更新入参。
@@ -37,10 +41,8 @@ type NoteCreateRequest struct {
 // 服务端据此判断「你动手时看到的那份底稿，现在还是不是那份底稿」。
 // 不传则退化为最后写入者获胜——要不要强制，由各业务自己定。
 type NoteUpdateRequest struct {
-	Title string `json:"title" binding:"required,min=1,max=128"`
-	// Content 与 UpdatedAt 都不是必填，同理加 omitempty 对齐文档里的 required。
-	// UpdatedAt 是乐观锁的期望版本，不传就表示「不做并发校验」。
-	Content   string     `json:"content,omitempty" binding:"max=20000"`
+	Title     string     `json:"title" required:"true" minLength:"1" maxLength:"128"`
+	Content   string     `json:"content,omitempty" maxLength:"20000"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
