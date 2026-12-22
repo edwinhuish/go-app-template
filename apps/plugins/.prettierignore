@@ -1,0 +1,12 @@
+# 构建产物与依赖
+dist/
+node_modules/
+pnpm-lock.yaml
+
+# 由 plugin-cli types 生成的文件：格式由生成器负责，改了会被下次生成覆盖
+src/sdk.d.ts
+
+# 文档与 Taskfile 不进 prettier：markdown 的表格对齐会被重排，diff 全是噪音；
+# Taskfile.yml 的格式由 Task 自己读，prettier 的 YAML 输出反而不好读。
+*.md
+Taskfile.yml

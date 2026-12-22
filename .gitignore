@@ -1,5 +1,6 @@
 # dependencies / build output
 bin/
+!apps/plugins/bin/
 dist/
 node_modules/
 .vite/
@@ -9,6 +10,9 @@ node_modules/
 # 只认 pnpm：锁文件是 pnpm-lock.yaml，其它包管理器的锁文件不该出现
 package-lock.json
 yarn.lock
+
+# pnpm 的内容寻址 store：装依赖时落在仓库根下，是缓存不是源码
+.pnpm-store/
 
 # local database files
 data/

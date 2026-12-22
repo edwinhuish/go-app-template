@@ -1,0 +1,104 @@
+version: '3'
+
+# 插件子项目的任务。命令只在这里维护一份：仓库根的统一入口按任务名调用本文件
+# （`task -d apps/plugins <任务>`），本地也可以直接在本目录跑 `task <任务>`。
+#
+# 插件产物是编译好的单文件 JS：build 打到 dist/，宿主按目录加载它们。
+# 本端不 import 宿主代码，宿主也不 import 本端——两侧只通过能力目录与
+# /x/<插件名>/... 这条 HTTP 路径见面。
+
+vars:
+  PNPM: '{{.PNPM | default "pnpm"}}'
+
+tasks:
+  # 不带任务名时落到这里，等价于 `task help`。
+  # 刻意不写 desc：description 是 --list 的筛选条件，写了它就会在**仓库根**的命令清单里
+  # 多出 `plugins:default` 与别名 `plugins` 两行（`default` 是 Task 的内置名字，
+  # 不是这一端对外提供的命令）。
+  default:
+    silent: true
+    cmds:
+      - task help
+
+  help:
+    desc: 列出插件子项目可用任务（等价于直接跑 task）
+    silent: true
+    cmds:
+      - task --list
+
+  install:
+    desc: 安装依赖（-- --ci：严格按 pnpm-lock.yaml 安装，锁文件与 package.json 不一致直接失败）
+    # 参数用 env 传进来，不直接插值进 shell：值原样到达脚本，不会被二次解析。
+    env:
+      ARGS: '{{.CLI_ARGS}}'
+    cmds:
+      - cmd: |
+          set -euf
+          # 参数是根目录统一入口原样转进来的，里面可能带着旁边那个子项目的开关，
+          # 所以不认识的参数一律忽略，只挑出本端认的 --ci。
+          eval "set -- ${ARGS:-}"
+          ci=false
+          for arg in "$@"; do
+            if [ "$arg" = "--ci" ]; then
+              ci=true
+            fi
+          done
+          if [ "$ci" = true ]; then
+            {{.PNPM}} install --frozen-lockfile
+          else
+            {{.PNPM}} install
+          fi
+        silent: true
+
+  dev:
+    desc: 监听插件源码变化并重新打包到 dist/
+    cmds:
+      - 'node bin/plugin-cli.mjs build --watch'
+
+  build:
+    desc: 打包全部插件到 dist/
+    cmds:
+      - 'node bin/plugin-cli.mjs build'
+
+  types:
+    desc: 由能力目录生成插件侧类型（根目录 task types:sync 会带上能力目录路径）
+    env:
+      ARGS: '{{.CLI_ARGS}}'
+    cmds:
+      - cmd: |
+          set -euf
+          eval "set -- ${ARGS:-}"
+          node bin/plugin-cli.mjs types "$@"
+        silent: true
+
+  new:
+    desc: 生成插件模板（task plugins:new -- <名字>）
+    env:
+      ARGS: '{{.CLI_ARGS}}'
+    cmds:
+      - cmd: |
+          set -euf
+          eval "set -- ${ARGS:-}"
+          node bin/plugin-cli.mjs new "$@"
+        silent: true
+
+  lint:
+    desc: 类型检查（tsc --noEmit；本工程没有 eslint，tsc 这一步就是主要防线）
+    cmds:
+      - '{{.PNPM}} run typecheck'
+
+  fmt:
+    desc: 格式化代码（prettier）
+    cmds:
+      - '{{.PNPM}} run format'
+
+  test:
+    desc: 运行插件侧测试（node --test）
+    cmds:
+      - '{{.PNPM}} run test'
+
+  clean:
+    # 只删构建产物，不动 node_modules——重装要走 install，避免误删后还要联网。
+    desc: 清理构建产物 dist/
+    cmds:
+      - rm -rf dist
