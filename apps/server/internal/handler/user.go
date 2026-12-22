@@ -27,7 +27,7 @@ func NewUserHandler(users UserService) *UserHandler {
 }
 
 type listUsersOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[[]dto.UserItem]
 }
 
 // List 处理 GET /users。路由上已挂了鉴权与 RequireAdmin，越权由中间件拦住。

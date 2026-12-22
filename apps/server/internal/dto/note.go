@@ -4,12 +4,12 @@ import "time"
 
 // NoteItem 是示例实体的响应体。
 type NoteItem struct {
-	ID        uint      `json:"id"`
-	Title     string    `json:"title"`
-	Content   string    `json:"content"`
-	OwnerID   uint      `json:"owner_id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        uint      `json:"id" required:"true"`
+	Title     string    `json:"title" required:"true"`
+	Content   string    `json:"content" required:"true"`
+	OwnerID   uint      `json:"owner_id" required:"true"`
+	CreatedAt time.Time `json:"created_at" required:"true"`
+	UpdatedAt time.Time `json:"updated_at" required:"true"`
 }
 
 // NoteListQuery 是列表查询条件（service 视角）：嵌入 PageQuery，
@@ -50,5 +50,5 @@ type NoteUpdateRequest struct {
 // 用具名类型而不是 map[string]any：map 在 OpenAPI 里只能生成一个空对象，
 // 前端在文档里看不到 deleted 这个字段，也就没法据此写类型。
 type NoteDeleted struct {
-	Deleted bool `json:"deleted"`
+	Deleted bool `json:"deleted" required:"true"`
 }

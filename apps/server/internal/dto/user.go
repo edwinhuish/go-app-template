@@ -8,5 +8,5 @@ package dto
 type UserItem struct {
 	UserInfo
 	// Status 1 启用 / 0 停用。
-	Status int8 `json:"status"`
+	Status int8 `json:"status" required:"true"`
 }

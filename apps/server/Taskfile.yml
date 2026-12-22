@@ -206,6 +206,32 @@ tasks:
       - go vet ./...
       - go run honnef.co/go/tools/cmd/staticcheck@{{.STATICCHECK_VERSION}} ./...
 
+  openapi:
+    # 输出 OpenAPI 文档（默认打到标准输出，-out <路径> 写文件）。
+    #
+    # 它是类型同步链路里「前端类型」那一步的来源：根目录的 task types:sync
+    # 先跑它，把文档写进前端目录，再由前端生成 src/api/schema.d.ts。
+    # 输出路径由调用方给：本端不知道前端在哪，也不该知道。
+    desc: 输出 OpenAPI 文档
+    env:
+      ARGS: '{{.CLI_ARGS}}'
+    cmds:
+      - cmd: |
+          # 参数原样透传：Task 会把每个参数按 shell 规则加引号后拼成一串，
+          # eval 是为了复原参数边界（含空格的路径不会被拆开）。
+          eval "set -- ${ARGS:-}"
+          go run ./cmd/openapi "$@"
+        silent: true
+
+  types:
+    # 校验并打印插件能力目录：目录不合法就当场失败。
+    #
+    # 它是类型同步链路的后端那一步——根目录的 task types:sync 先跑它，
+    # 再把同一份目录交给插件侧生成类型（由根目录传路径，两端不互相 import）。
+    desc: 校验并打印插件能力目录
+    cmds:
+      - go run ./cmd/catalog
+
   fmt:
     desc: 格式化代码
     cmds:

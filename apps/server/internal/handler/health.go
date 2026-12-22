@@ -12,7 +12,7 @@ import (
 type healthInput struct{}
 
 type healthOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.HealthStatus]
 }
 
 // Health 供负载均衡与容器健康检查使用，不参与鉴权。

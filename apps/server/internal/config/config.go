@@ -61,6 +61,7 @@ type Config struct {
 	Cache    Cache    `yaml:"cache"`
 	JWT      JWT      `yaml:"jwt"`
 	Log      Log      `yaml:"log"`
+	Plugin   Plugin   `yaml:"plugin"`
 }
 
 // App 是应用级元信息。
@@ -172,6 +173,21 @@ type Log struct {
 	Format string `yaml:"format"` // text | json
 }
 
+// Plugin 是插件宿主（QuickJS）的配置。
+//
+// 插件产物是编译好的单文件 JS，放在 Dir 里；每个 <名字>.js 是一个插件。
+// 这两项是模板里唯一需要的插件配置：产物目录与开发期热重载开关。
+type Plugin struct {
+	// Dir 是插件产物目录，相对进程工作目录。
+	Dir string `yaml:"dir"`
+	// HotReload 打开后定期检查目录，产物变了就重载对应插件（仅开发期有意义）。
+	HotReload bool `yaml:"hot_reload"`
+	// ReloadInterval 是热重载的检查间隔（秒），<=0 时取默认值 5。
+	ReloadInterval int `yaml:"reload_interval"`
+	// Disabled 是被禁用的插件名；访问它们的路由回 404（与「没装」同义）。
+	Disabled []string `yaml:"disabled"`
+}
+
 // Load 读取配置文件并应用默认值与环境变量覆盖。
 //
 // 加载细节（多模块文件、.env、三级优先级、编译期前缀）都在 load.go，这里保留签名供 main 调用。
@@ -260,6 +276,14 @@ func (c *Config) applyDefaults() {
 	if c.Log.Format == "" {
 		c.Log.Format = "text"
 	}
+
+	if c.Plugin.Dir == "" {
+		c.Plugin.Dir = "data/plugins"
+	}
+	if c.Plugin.ReloadInterval <= 0 {
+		c.Plugin.ReloadInterval = 5
+	}
+	c.Plugin.Disabled = normalizeList(c.Plugin.Disabled)
 }
 
 // envPrefix 解析环境变量前缀：编译期注入的非空值才启用，否则**无前缀**（返回空串）。
@@ -375,6 +399,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Cache.Redis.DialTimeout < 0 {
 		return fmt.Errorf("cache.redis.dial_timeout 不能为负（0 表示取默认值）")
+	}
+	if c.Plugin.ReloadInterval < 0 {
+		return fmt.Errorf("plugin.reload_interval 不能为负（0 表示取默认值，单位秒）")
 	}
 
 	// 只认两个值：未知取值意味着下面所有生产校验都不会执行，

@@ -60,10 +60,10 @@ func (q *PageQuery) Normalize() {
 
 // PageResult 是分页响应体。
 type PageResult[T any] struct {
-	List     []T   `json:"list"`
-	Total    int64 `json:"total"`
-	Page     int   `json:"page"`
-	PageSize int   `json:"page_size"`
+	List     []T   `json:"list" required:"true"`
+	Total    int64 `json:"total" required:"true"`
+	Page     int   `json:"page" required:"true"`
+	PageSize int   `json:"page_size" required:"true"`
 }
 
 // NewPageResult 构造分页响应；list 为 nil 时序列化成 []，前端不必判空。
@@ -79,6 +79,6 @@ func NewPageResult[T any](list []T, total int64, page, pageSize int) *PageResult
 // Time 用字符串而不是 time.Time：健康检查是给机器看的，
 // RFC3339 的字符串比再引入一层时间序列化规则更省事。
 type HealthStatus struct {
-	Status string `json:"status"`
-	Time   string `json:"time"`
+	Status string `json:"status" required:"true"`
+	Time   string `json:"time" required:"true"`
 }

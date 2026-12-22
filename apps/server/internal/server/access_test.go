@@ -660,12 +660,18 @@ func TestOpenAPIErrorSchema(t *testing.T) {
 	}
 }
 
-// TestOpenAPISuccessEnvelope 验证文档里的成功响应都指向统一信封组件。
+// TestOpenAPISuccessEnvelope 验证文档里的成功响应都指向统一信封组件，
+// 且信封的 data 带具体载荷类型。
 //
-// P5 起信封不再靠事后修补：Output.Body 的类型就是 *humaframe.Envelope，
-// huma 把它注册成具名组件，2xx 的 schema 是指向它的 $ref——文档与真实响应
-// 天然同源。这条测试改为钉住「$ref 必须指向 Envelope 组件、组件本身带全
-// 信封字段且 data 必填」；漏写 Body 或换了别的形状时接口照常 200，只有这里报警。
+// P5 起信封不再靠事后修补：Output.Body 的类型就是 *humaframe.Envelope[T]，
+// huma 把它注册成具名组件（Envelope+载荷名），2xx 的 schema 是指向它的
+// $ref——文档与真实响应天然同源。这条测试钉住三件事：
+//   - 2xx 的 $ref 必须指向 Envelope 开头的组件（信封形状统一）；
+//   - 组件带全信封字段且 data 必填；
+//   - data 是指向具体载荷组件的 $ref，而不是自由对象——
+//     这一点决定前端能不能不手写响应类型（见 apps/web 的 types:sync）。
+//
+// 漏写 Body、把载荷写成 any 或换了别的形状时接口照常 200，只有这里报警。
 func TestOpenAPISuccessEnvelope(t *testing.T) {
 	srv := newTestServer(t)
 
@@ -696,8 +702,9 @@ func TestOpenAPISuccessEnvelope(t *testing.T) {
 		t.Fatalf("解析 OpenAPI 文档: %v", err)
 	}
 
-	const wantRef = "#/components/schemas/Envelope"
+	const refPrefix = "#/components/schemas/Envelope"
 	checked := 0
+	seen := map[string]bool{}
 	for path, ops := range spec.Paths {
 		for method, op := range ops {
 			for code, resp := range op.Responses {
@@ -706,31 +713,61 @@ func TestOpenAPISuccessEnvelope(t *testing.T) {
 					continue
 				}
 				checked++
-				if got := resp.Content["application/json"].Schema.Ref; got != wantRef {
-					t.Errorf("%s %s %s 的成功响应 schema = %q，期望 %q（信封必须与真实响应同源）",
-						method, path, code, got, wantRef)
+				got := resp.Content["application/json"].Schema.Ref
+				if !strings.HasPrefix(got, refPrefix) {
+					t.Errorf("%s %s %s 的成功响应 schema = %q，期望指向 %s* 组件（信封必须与真实响应同源）",
+						method, path, code, got, refPrefix)
+					continue
 				}
+				seen[got] = true
 			}
 		}
 	}
 	if checked == 0 {
 		t.Fatal("文档里一条成功响应都没有：说明路由注册那一步没跑")
 	}
+	if len(seen) == 0 {
+		t.Fatal("没有一条成功响应指向信封组件")
+	}
 
-	env, ok := spec.Components.Schemas["Envelope"]
-	if !ok {
-		t.Fatalf("文档里没有 Envelope 组件：$ref 解析不了")
-	}
-	if env.Type != "object" {
-		t.Errorf("Envelope 组件的 type = %q，期望 object", env.Type)
-	}
-	for _, field := range []string{"code", "message", "data"} {
-		if _, ok := env.Properties[field]; !ok {
-			t.Errorf("Envelope 组件缺字段 %q：信封没进文档", field)
+	for ref := range seen {
+		name := strings.TrimPrefix(ref, "#/components/schemas/")
+		env, ok := spec.Components.Schemas[name]
+		if !ok {
+			t.Fatalf("文档里没有 %s 组件：$ref 解析不了", name)
 		}
-	}
-	if !slices.Contains(env.Required, "data") {
-		t.Error("Envelope 的 data 不是必填：成功响应恒带 data，空列表也是 []")
+		if env.Type != "object" {
+			t.Errorf("%s 的 type = %q，期望 object", name, env.Type)
+		}
+		for _, field := range []string{"code", "message", "data", "request_id"} {
+			if _, ok := env.Properties[field]; !ok {
+				t.Errorf("%s 缺字段 %q：信封没进文档", name, field)
+			}
+		}
+		if !slices.Contains(env.Required, "data") {
+			t.Errorf("%s 的 data 不是必填：成功响应恒带 data，空列表也是 []", name)
+		}
+
+		// data 必须指向具体载荷组件：写成自由对象的话，前端只能靠手写断言
+		// 还原字段，契约就等于从后端挪到了前端。
+		// 数组载荷是例外：huma 给的是 {type: array, items: {$ref}}，
+		// 元素类型仍然具体，所以 items 上的 $ref 同样算数。
+		var data struct {
+			Ref   string `json:"$ref"`
+			Items *struct {
+				Ref string `json:"$ref"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(env.Properties["data"], &data); err != nil {
+			t.Fatalf("%s 的 data 不是对象：%v", name, err)
+		}
+		ref := data.Ref
+		if ref == "" && data.Items != nil {
+			ref = data.Items.Ref
+		}
+		if !strings.HasPrefix(ref, "#/components/schemas/") {
+			t.Errorf("%s 的 data = %q，期望指向具体载荷组件（前端据此生成类型）", name, ref)
+		}
 	}
 }
 

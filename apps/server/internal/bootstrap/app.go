@@ -22,6 +22,7 @@ import (
 	"example.com/app/internal/infra/database"
 	"example.com/app/internal/infra/logger"
 	"example.com/app/internal/model"
+	"example.com/app/internal/pluginhost"
 	"example.com/app/internal/repository"
 	"example.com/app/internal/server"
 	"example.com/app/internal/server/middleware"
@@ -50,6 +51,9 @@ type App struct {
 	// 示例服务都是单表写入，不需要它；它作为装配产物交出去，供接业务时使用。
 	Tx  repository.TxManager
 	Log *slog.Logger
+
+	// Plugins 是插件宿主：卸载插件时要把 VM 与句柄成对释放。
+	Plugins *pluginhost.Host
 
 	// httpSrv 由 Run 创建、Stop 释放；New 不碰监听，装配与运行分离。
 	httpSrv *http.Server
@@ -108,15 +112,28 @@ func New(cfg *config.Config, version string) (*App, error) {
 	noteSvc := service.NewNoteService(noteRepo, service.WithNoteLogger(log))
 	userSvc := service.NewUserService(userRepo)
 
+	// ---- 插件宿主 ----
+	// 插件产物目录为空或不存在都不是错误：服务照常启动，插件路由回 404。
+	plugins, err := pluginhost.New(pluginhost.Config{
+		Dir:            cfg.Plugin.Dir,
+		HotReload:      cfg.Plugin.HotReload,
+		ReloadInterval: cfg.Plugin.ReloadInterval,
+		Disabled:       cfg.Plugin.Disabled,
+	}, log)
+	if err != nil {
+		_ = database.Close(db)
+		return nil, fmt.Errorf("初始化插件宿主: %w", err)
+	}
+
 	// ---- HTTP 层 ----
 	// 缓存同时交给 HTTP 层做限流计数：登录接口按 IP 分桶，计数与会话共享同一套存储，
 	// 切 redis 之后多实例也共用一份。
 	httpServer := server.New(cfg, log, authSvc, c, server.Handlers{Auth: handler.NewAuthHandler(authSvc),
 		Note: handler.NewNoteHandler(noteSvc),
 		User: handler.NewUserHandler(userSvc),
-	}, version)
+	}, version, plugins.Handler())
 
-	app := &App{Config: cfg, Server: httpServer, DB: db, Cache: c, Tx: txs, Log: log}
+	app := &App{Config: cfg, Server: httpServer, DB: db, Cache: c, Tx: txs, Log: log, Plugins: plugins}
 
 	// 种子数据放在装配最后：它要往各表写数据，依赖上面全部就位。
 	if cfg.Database.Seed {
@@ -131,6 +148,9 @@ func New(cfg *config.Config, version string) (*App, error) {
 
 // Close 释放进程级资源，按依赖倒序关闭。
 func (a *App) Close() {
+	if a.Plugins != nil {
+		a.Plugins.Close()
+	}
 	if a.Cache != nil {
 		if err := a.Cache.Close(); err != nil {
 			a.Log.Warn("关闭缓存出错", "err", err)

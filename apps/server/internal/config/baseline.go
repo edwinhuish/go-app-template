@@ -18,6 +18,7 @@ var baselineTemplates = map[string]string{
 	"cache":    cacheBaseline,
 	"jwt":      jwtBaseline,
 	"log":      logBaseline,
+	"plugin":   pluginBaseline,
 }
 
 const appBaseline = `# app 段：应用级元信息。
@@ -152,4 +153,20 @@ log:
   level: info
   # text | json，生产建议 json。对应 LOG_FORMAT。
   format: text
+`
+
+const pluginBaseline = `# plugin 段：插件宿主（QuickJS）的配置。本文件只负责 plugin 模块（仓库基线，差异写 .env）。
+#
+# 插件产物是编译好的单文件 JS，放在 dir 指定的目录里，每个 <名字>.js 是一个插件。
+# 目录不存在不是错误：此时所有插件路由回 404，服务照常启动。
+plugin:
+  # 插件产物目录，相对进程工作目录。对应 PLUGIN_DIR。
+  dir: "data/plugins"
+  # 开发期热重载：产物变了就重载对应插件。生产建议关掉。对应 PLUGIN_HOT_RELOAD。
+  hot_reload: false
+  # 热重载的检查间隔（秒），0 表示取默认值 5。对应 PLUGIN_RELOAD_INTERVAL。
+  reload_interval: 5
+  # 被禁用的插件名；访问它们的路由回 404（与「没装」同义）。
+  # 对应 PLUGIN_DISABLED（逗号分隔）。
+  disabled: []
 `

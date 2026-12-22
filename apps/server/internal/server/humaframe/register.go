@@ -54,6 +54,14 @@ func Config(title, version, openapiPath, docsPath string) huma.Config {
 	return cfg
 }
 
+// requestIDSetter 是成功信封写 request_id 的唯一入口。
+//
+// 断言这个接口而不是具体类型：信封是泛型的（Envelope[T]），
+// transformer 手里的值是 any，按接口断言才能对上任意 T。
+type requestIDSetter interface {
+	SetRequestID(id string)
+}
+
 // requestIDTransformer 把 request_id 写进成功信封。
 //
 // transformer 收到的是 Output.Body 字段的值：成功响应的 Body 都是 *Envelope
@@ -61,9 +69,9 @@ func Config(title, version, openapiPath, docsPath string) huma.Config {
 // 的 rid 已在 installErrorMapping 里填。
 func requestIDTransformer() huma.Transformer {
 	return func(hctx huma.Context, status string, v any) (any, error) {
-		if m, ok := v.(*Envelope); ok {
-			m.RequestID = ctxs.RequestID(hctx.Context())
-			return m, nil
+		if m, ok := v.(requestIDSetter); ok {
+			m.SetRequestID(ctxs.RequestID(hctx.Context()))
+			return v, nil
 		}
 		return v, nil
 	}

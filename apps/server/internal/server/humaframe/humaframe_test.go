@@ -48,7 +48,7 @@ func newTestAPI(t *testing.T) *http.ServeMux {
 		}
 	}
 	type out struct {
-		Body *humaframe.Envelope
+		Body *humaframe.Envelope[map[string]string]
 	}
 	humaframe.Register(api, huma.Operation{
 		OperationID: "create", Method: http.MethodPost, Path: "/things",
@@ -64,7 +64,7 @@ func newTestAPI(t *testing.T) *http.ServeMux {
 			"text/plain": {},
 		}},
 	}, func(context.Context, *in) (*out, error) {
-		return &out{Body: humaframe.OK(nil)}, nil
+		return &out{Body: humaframe.OK(map[string]string(nil))}, nil
 	})
 
 	humaframe.Register(api, huma.Operation{

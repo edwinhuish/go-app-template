@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "capabilities": [
+    {
+      "name": "storage",
+      "summary": "按插件隔离的键值存储",
+      "actions": ["read", "write"],
+      "limits": { "max_value_bytes": 65536 }
+    }
+  ],
+  "reserved": ["fs", "exec", "websocket"]
+}

@@ -70,9 +70,10 @@ func (s *Server) Handler() http.Handler { return s.handler }
 // New 构建整套 HTTP 层。
 //
 // version 只用于文档里的版本号，与二进制自己的 -version 同源。
+// plugins 是插件路由的处理器（/x/<插件名>/...），传 nil 表示不挂载插件路由。
 func New(
 	cfg *config.Config, log *slog.Logger, auth middleware.TokenVerifier,
-	limiter middleware.Limiter, h Handlers, version string,
+	limiter middleware.Limiter, h Handlers, version string, plugins http.Handler,
 ) *Server {
 	mux := http.NewServeMux()
 
@@ -86,6 +87,13 @@ func New(
 	humaAPI := humago.New(mux, humaframe.Config(cfg.App.Name+" API", version, openapiPath, docsPath))
 
 	registerRoutes(humaAPI, log, h, auth, limiter)
+
+	// 插件路由：/x/<插件名>/...。挂 mux 而非 huma——插件不是业务接口，
+	// 不进 OpenAPI；它的失败语义（404 未安装 / 503 不可用）也不走信封协议。
+	// 仍然要鉴权：身份头由宿主注入，插件拿到的身份必须可信。
+	if plugins != nil {
+		mux.Handle("/x/", middleware.Auth(auth)(plugins))
+	}
 
 	if docsEnabled(cfg) {
 		// 注册完路由才能补错误 schema：所有失败响应指向同一个组件。

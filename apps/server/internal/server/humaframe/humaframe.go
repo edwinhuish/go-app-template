@@ -20,7 +20,7 @@ import (
 
 // Envelope 是成功响应的线格式。
 //
-// 成功响应的 Output.Body 直接用它（指针 *Envelope）：huma 的 transformer
+// 成功响应的 Output.Body 直接用它（指针 *Envelope[T]）：huma 的 transformer
 // 收到的是 Output.Body 字段本身的值，指针才能被 transformer 原地改写
 // request_id（值字段改的是副本，改了也写不进响应）。
 //
@@ -30,16 +30,29 @@ import (
 // 四个字段都显式 required：注册侧开了 FieldsOptionalByDefault（放宽请求体
 // 的必填要求），但这条放宽不该漏到响应 schema——
 // 成功响应恒带全四个字段，文档里写成可选会让前端照着写防御代码。
-type Envelope struct {
+//
+// T 是载荷类型，必须写具体类型（Envelope[dto.NoteItem]）而不是 any：
+// huma 反射 Output 类型生成响应 schema，写 any 会让文档里的 data 变成
+// 无类型对象，前端拿不到字段形状——那等于把契约挪到前端手写一遍。
+type Envelope[T any] struct {
 	Code      int    `json:"code" required:"true"`
 	Message   string `json:"message" required:"true"`
-	Data      any    `json:"data" required:"true"`
+	Data      T      `json:"data" required:"true"`
 	RequestID string `json:"request_id" required:"true"`
 }
 
 // OK 构造成功信封。成功文案恒为 ok：201 与 200 的区别看状态码，不看文案。
-func OK(data any) *Envelope {
-	return &Envelope{Code: 0, Message: "ok", Data: data}
+func OK[T any](data T) *Envelope[T] {
+	return &Envelope[T]{Code: 0, Message: "ok", Data: data}
+}
+
+// SetRequestID 让 transformer 往信封里写 request_id。
+//
+// 用方法而不是让 transformer 认具体类型：信封是泛型的，
+// transformer 拿到的值是 any，只能按接口断言——具体类型在编译期已定，
+// 接口是唯一能同时覆盖 Envelope[NoteItem] 与 Envelope[PageResult] 的写法。
+func (e *Envelope[T]) SetRequestID(id string) {
+	e.RequestID = id
 }
 
 // envelopeError 是失败响应体：实现 huma.StatusError，GetStatus() 决定

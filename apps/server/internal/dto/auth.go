@@ -12,20 +12,20 @@ type LoginRequest struct {
 
 // UserInfo 是可以对外返回的账号信息（永不包含密码）。
 type UserInfo struct {
-	ID       uint   `json:"id"`
-	Username string `json:"username"`
-	Nickname string `json:"nickname"`
-	Role     string `json:"role"`
+	ID       uint   `json:"id" required:"true"`
+	Username string `json:"username" required:"true"`
+	Nickname string `json:"nickname" required:"true"`
+	Role     string `json:"role" required:"true"`
 }
 
 // LoginResponse 是登录成功的响应体。
 type LoginResponse struct {
-	Token     string    `json:"token"`
-	ExpiresAt int64     `json:"expires_at"` // Unix 秒
-	User      *UserInfo `json:"user"`
+	Token     string    `json:"token" required:"true"`
+	ExpiresAt int64     `json:"expires_at" required:"true"` // Unix 秒
+	User      *UserInfo `json:"user" required:"true"`
 }
 
 // LogoutResult 是登出成功的响应体。
 type LogoutResult struct {
-	LoggedOut bool `json:"logged_out"`
+	LoggedOut bool `json:"logged_out" required:"true"`
 }

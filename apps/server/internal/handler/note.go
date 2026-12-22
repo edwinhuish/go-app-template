@@ -47,7 +47,7 @@ type ListInput struct {
 
 // listOutput 的 Body 是分页结果本体，信封由 humaframe 包装。
 type listOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.PageResult[dto.NoteItem]]
 }
 
 // List 处理 GET /notes。
@@ -66,7 +66,7 @@ func (h *NoteHandler) List(ctx context.Context, in *ListInput) (*listOutput, err
 	if err != nil {
 		return nil, err
 	}
-	return &listOutput{Body: humaframe.OK(res)}, nil
+	return &listOutput{Body: humaframe.OK(*res)}, nil
 }
 
 // idInput 是带路径 id 的输入基座：id 由 huma 按路径参数解析，0 与负数
@@ -76,7 +76,7 @@ type idInput struct {
 }
 
 type getOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.NoteItem]
 }
 
 // Get 处理 GET /notes/{id}。
@@ -89,7 +89,7 @@ func (h *NoteHandler) Get(ctx context.Context, in *idInput) (*getOutput, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &getOutput{Body: humaframe.OK(res)}, nil
+	return &getOutput{Body: humaframe.OK(*res)}, nil
 }
 
 type createInput struct {
@@ -97,7 +97,7 @@ type createInput struct {
 }
 
 type createOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.NoteItem]
 }
 
 // Create 处理 POST /notes。状态码 201 由 operation 的 default 声明。
@@ -106,7 +106,7 @@ func (h *NoteHandler) Create(ctx context.Context, in *createInput) (*createOutpu
 	if err != nil {
 		return nil, err
 	}
-	return &createOutput{Body: humaframe.OK(res)}, nil
+	return &createOutput{Body: humaframe.OK(*res)}, nil
 }
 
 type updateInput struct {
@@ -115,7 +115,7 @@ type updateInput struct {
 }
 
 type updateOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.NoteItem]
 }
 
 // Update 处理 PUT /notes/{id}。
@@ -128,7 +128,7 @@ func (h *NoteHandler) Update(ctx context.Context, in *updateInput) (*updateOutpu
 	if err != nil {
 		return nil, err
 	}
-	return &updateOutput{Body: humaframe.OK(res)}, nil
+	return &updateOutput{Body: humaframe.OK(*res)}, nil
 }
 
 type deleteInput struct {
@@ -136,7 +136,7 @@ type deleteInput struct {
 }
 
 type deleteOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.NoteDeleted]
 }
 
 // Delete 处理 DELETE /notes/{id}（软删除）。

@@ -39,15 +39,15 @@ type loginInput struct {
 // *humaframe.Envelope 上——信封由 server 层统一构造（见 server/humaframe），
 // handler 的业务数据塞进 Data 字段，签名约束在编译期钉住这个形状。
 type loginOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.LoginResponse]
 }
 
 type logoutOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.LogoutResult]
 }
 
 type profileOutput struct {
-	Body *humaframe.Envelope
+	Body *humaframe.Envelope[dto.UserInfo]
 }
 
 // Login 处理 POST /auth/login。
@@ -63,7 +63,7 @@ func (h *AuthHandler) Login(
 	if err != nil {
 		return nil, err
 	}
-	return &loginOutput{Body: humaframe.OK(res)}, nil
+	return &loginOutput{Body: humaframe.OK(*res)}, nil
 }
 
 // logoutInput / profileInput 没有请求体字段，只占位让签名成对。
@@ -83,7 +83,7 @@ func (h *AuthHandler) Logout(
 	if err := h.auth.Logout(ctx, p.TokenID); err != nil {
 		return nil, err
 	}
-	return &logoutOutput{Body: humaframe.OK(&dto.LogoutResult{LoggedOut: true})}, nil
+	return &logoutOutput{Body: humaframe.OK(dto.LogoutResult{LoggedOut: true})}, nil
 }
 
 type profileInput struct{}
@@ -98,5 +98,5 @@ func (h *AuthHandler) Profile(
 	}
 
 	info := p.Info()
-	return &profileOutput{Body: humaframe.OK(&info)}, nil
+	return &profileOutput{Body: humaframe.OK(info)}, nil
 }

@@ -38,6 +38,12 @@ const (
 	CodeInternal Code = 50001
 	// CodeTimeout 请求处理超时（504）。
 	CodeTimeout Code = 50401
+	// CodePluginUnavailable 插件不可用（503）。
+	//
+	// 与 40401 分工明确：40401 是「这个插件没装 / 被禁用」——路由不存在；
+	// 50301 是「插件装了，但装载失败或运行时炸了」——路由在，服务不可用。
+	// 前端与监控据此区分「路径写错了」与「插件坏了」。
+	CodePluginUnavailable Code = 50301
 )
 
 // HTTPStatus 把业务错误码映射为 HTTP 状态码。
@@ -59,6 +65,8 @@ func (c Code) HTTPStatus() int {
 		return http.StatusTooManyRequests
 	case 504:
 		return http.StatusGatewayTimeout
+	case 503:
+		return http.StatusServiceUnavailable
 	case 500:
 		return http.StatusInternalServerError
 	}
@@ -123,6 +131,9 @@ var (
 	ErrConflict        = New(CodeConflict, "数据已存在或状态冲突")
 	ErrTooManyRequests = New(CodeTooManyRequests, "请求过于频繁，请稍后再试")
 	ErrTimeout         = New(CodeTimeout, "请求处理超时，请稍后重试")
+	// ErrPluginUnavailable 的文案是插件不可用时的唯一对外说法：
+	// 装不上、跑挂了、响应超限都归它，真实原因只进日志。
+	ErrPluginUnavailable = New(CodePluginUnavailable, "插件不可用")
 	// ErrInternal 的文案是**唯一**允许出现在 5xx 响应里的那句：具体原因进日志。
 	// response.Fail 会用它覆盖任何映射到 500 的文案，所以业务侧写「查询账号失败」
 	// 之类的细节也不会透到客户端。
@@ -157,6 +168,8 @@ func FromStatus(status int) *Error {
 		return ErrTooManyRequests
 	case http.StatusGatewayTimeout:
 		return ErrTimeout
+	case http.StatusServiceUnavailable:
+		return ErrPluginUnavailable
 	default:
 		return ErrInternal
 	}

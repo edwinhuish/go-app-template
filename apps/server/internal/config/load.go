@@ -18,7 +18,7 @@ import (
 // 拆分的目的：换数据库只改 database.yml，改端口只改 http.yml，一份文件只讲一件事。
 // 仓库提交这 6 份基线（正常 .yml），它们是「开箱即用」的默认值；本地把值改到 .env 里，
 // 不改这几份文件——差异全走环境变量，基线才不会被本地改动污染。
-var moduleFiles = []string{"app", "http", "database", "cache", "jwt", "log"}
+var moduleFiles = []string{"app", "http", "database", "cache", "jwt", "log", "plugin"}
 
 // Load 从 dir 解析配置，再叠加 .env 与环境变量，最后补默认值并校验。
 //

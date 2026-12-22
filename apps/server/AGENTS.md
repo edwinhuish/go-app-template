@@ -23,7 +23,9 @@
   唯一的软读取：`Taskfile.yml` 会把仓库根的 `VERSION.txt` 当版本号兜底读一次，
   读不到就退化为 `dev`（构建照常，只是产物自证 `dev`）。新增类似读取必须遵守同一条：缺失即降级。
 - 外部编排方（仓库根的统一入口）按**任务名**调用本目录的 `Taskfile.yml`，所以这些名字要保持：
-  `install`（可带 `-- --ci`）/ `build` / `dev` / `test` / `lint` / `fmt` / `clean`。
+  `install`（可带 `-- --ci`）/ `build` / `dev` / `test` / `lint` / `fmt` / `clean`，
+  外加两条类型链路的源：`types`（打印插件能力目录，供插件侧生成类型）、
+  `openapi`（输出 OpenAPI 文档，供前端生成接口类型）。
   单端入口是 `task server:<任务>`，全量入口派发这几个名字，没定义就跳过本端。
 - 根目录有两种调法，都把参数**原样**转进来：`task server:<任务> -- <参数...>`（根 Taskfile 的
   `includes` 直连本目录，参数零解析）、以及全局命令的 `task -d apps/server <任务> -- <参数...>`。
@@ -74,6 +76,7 @@
 | `42201` | 422 | 框架级校验失败（字段缺失/格式不符、path 参数非法、query 类型错误；框架给中文文案） |
 | `42901` | 429 | 请求过于频繁（同一 IP 的登录尝试超过阈值） |
 | `50001` | 500 | 内部错误（非业务错误统一折叠，真实原因只进日志） |
+| `50301` | 503 | 插件不可用（产物装载失败、运行时异常、响应体超限） |
 | `50401` | 504 | 请求处理超时（ctx 截止时间到） |
 
 两条**不占码表**但必须知道的失败：请求体超限是 `413`（`code` 仍为 `40001`，形状与其它错误一致、
@@ -138,6 +141,45 @@ OpenAPI 文档由路由注册同一处生成，不手写 yaml、不提交静态�
 不带的话文档会把它标成必填，而实际不传也能通过——文档比没有文档更容易误导人。
 这类结构体只在请求方向使用，加 `omitempty` 不改变对外线格式。
 
+### 插件路由与插件宿主
+
+插件路由挂在 `/x/<插件名>/...` 下，**不在 `/api/v1` 里**，也**不进 OpenAPI**：响应形状由插件
+自己决定，不是业务接口。
+
+| 项 | 约定 |
+|---|---|
+| 前缀 | `/x/<插件名>/...`；插件名之后的路径原样交给插件（插件看到的路径以 `/` 开头） |
+| 鉴权 | 与业务接口一致：`Authorization: Bearer <token>`，缺失或失效回 `401`（`40101`） |
+| 响应 | 插件返回 `{status?, headers?, body?}`；`body` 是字符串时原样输出，是对象时按 JSON 编码。宿主丢弃 `Set-Cookie` 与逐跳头 |
+| 上限 | 响应体 ≤ 1MB、单次请求 3 秒——都是常量，不可配置 |
+| 失败码 | 未安装 / 已禁用 / 路径不匹配 → `404`（`40401`）；装载或运行异常、响应体超限 → `503`（`50301`）；调用未授权能力 → `403`（`40301`）；超时 → `504`（`50401`） |
+
+`404` 与 `503` 的分工是刻意的：前者说「这条路由不存在」，后者说「路由在，但服务不可用」。
+前端与监控据此区分「地址写错了」与「插件坏了」，所以别把两者合并成一个码。
+
+插件跑在宿主进程内的 QuickJS 虚拟机里（免 CGO 的纯 Go 实现 `modernc.org/quickjs`）。
+**所有 VM 交互只发生在 `internal/pluginhost`**：业务包不 import QuickJS，service / handler /
+repository 都不知道插件的存在。
+
+宿主侧的硬约束（都收在 `internal/pluginhost`，不散到别处）：
+
+| 约束 | 做法 |
+|---|---|
+| 单 goroutine 亲和 | 每个插件实例绑定一条专属 worker goroutine，所有 VM 交互都在那条 goroutine 上发生；卸载或重载时成对释放 VM 与句柄 |
+| 执行时限 | 单次请求 3 秒；引擎的中断回调与宿主看门狗两道一起兜，同步死循环会被抢占 |
+| 内存 | 单个 VM 64MB 上限 |
+| 身份 | 客户端自带的 `X-User-Id` / `X-User-Name` / `X-User-Role` / `X-Team-Id` 先剥掉，再注入登录态里的可信身份 |
+| 能力判权 | 能力目录是唯一事实来源：挂载期过滤 + 调用期二次判权，逐条精确匹配，不支持通配符 |
+
+能力目录在 `internal/pluginhost/capabilities.json`（随宿主编译进二进制），当前只登记
+`storage`（`storage.read` / `storage.write`，单值 ≤ 64KB，按插件隔离）；`fs` / `exec` /
+`websocket` 是保留字，没有登记任何动作，一律拒绝。
+
+插件产物从 `plugin.dir` 目录加载（默认 `data/plugins`，是**运行期配置**，不是编译期依赖；
+目录不存在不是错误，此时插件路由一律回 `404`，服务照常启动）。
+开发期把 `PLUGIN_DIR` 指到插件产物的输出目录即可（`task dev:all` 会自动指过去），
+再打开 `plugin.hot_reload` 就会定期检查目录、产物变了自动重载。
+
 ## 2. 先确认改的是哪一层
 
 | 你要做的事 | 落点 | 不要碰 |
@@ -148,6 +190,7 @@ OpenAPI 文档由路由注册同一处生成，不手写 yaml、不提交静态�
 | 加接口参数、响应字段 | `internal/dto` | 直接改 model 的 json tag |
 | 加路由 / 中间件 | `internal/server` | handler 里拼状态码 |
 | 加连接、缓存、日志实现 | `internal/infra` | service 里 new 客户端 |
+| 加插件能力 / 改插件协议 | `internal/pluginhost` | 业务包（service、handler 不得 import QuickJS） |
 
 依赖方向只能从上往下：
 
@@ -189,6 +232,8 @@ handler ──> service ──> repository ──> model
   `ctxs` 取来传进 `response.Fail`。pkg 是叶子包，读了就得反向依赖 internal。
 - `repository` 不返回 dto；也不 import `service`。
 - `internal/pkg/*` 不 import `internal` 其它包（`pkg` 是叶子）。
+- **业务包不 import QuickJS**：`modernc.org/quickjs` 只出现在 `internal/pluginhost`，
+  service / handler / repository 都不知道插件的存在。要给插件加能力，改宿主，不改业务层。
 - **错误只走 `internal/pkg/errs`**：service 返回 `errs.BadRequest/ErrNotFound/...`，
   handler 直接 `return` 这个错误，由 `humaframe.Register` 的 wrap 翻成信封错误（`envelopeError`
   实现 `huma.StatusError`，状态码由业务码推导）；不要自己挑状态码、不要自己写 JSON。
@@ -200,10 +245,13 @@ handler ──> service ──> repository ──> model
   才发作的症状（例如登录成功但计数没清，用户下次立刻被锁），到那时日志里什么都没有就没法查。
   能重试且代价小的（一次缓存删除）先重试，仍失败再记日志。
 - **handler 只返回业务数据**：签名是 `(context.Context, *输入结构体) (*输出结构体, error)`，
-  输出结构体的 `Body` 字段固定为 `*humaframe.Envelope`（编译期由 `humaframe.Register` 钉住）。
+  输出结构体的 `Body` 字段固定为 `*humaframe.Envelope[载荷类型]`（编译期由 `humaframe.Register` 钉住）。
+  **载荷类型必须写具体类型**（`Envelope[dto.NoteItem]`），不能是 `Envelope[any]`：huma 反射 Output 类型
+  生成响应 schema，写 any 会让文档里的 `data` 变成无类型对象——前端拿不到字段形状，
+  那等于把契约挪到前端手写一遍。
   信封、`request_id`（transformer 写入）与状态码（`DefaultStatus`，新建 201）由 humaframe 统一处理。
 - **成功信封改了要同时改文档**：huma 按 Output 类型生成 schema，成功响应的 `Body` 都是
-  `*humaframe.Envelope`，schema 与真实响应天然同源；失败响应统一指向 `ErrorBody` 组件
+  `*humaframe.Envelope[T]`，schema 与真实响应天然同源；失败响应统一指向 `ErrorBody` 组件
   （`installErrorSchema`）。漂移不报错，只会让文档失真；`internal/server/access_test.go` 的
   `TestOpenAPISuccessEnvelope` / `TestOpenAPIErrorSchema` 兜这两条。
 - `response.Fail` 只给中间件用——它们在 huma 的解析+handler 流程之外，拿不到 handler 的
@@ -253,7 +301,7 @@ handler ──> service ──> repository ──> model
    `required`/`minLength`/`maxLength`；非必填字段 json 加 `omitempty`）、`XxxListQuery`（嵌入 `PageQuery`）。
 5. `internal/service/xxx.go`：接口 + `NewXxxService` + `XxxOption`；业务校验、事务、模型↔契约。
 6. `internal/handler/xxx.go`：输入是平铺结构体（`Body` 字段 + path/query/header 标签）→ 调 service →
-   **直接返回业务数据**（输出 `Body` 固定 `*humaframe.Envelope`）。校验在 huma 解析阶段按 schema
+   **直接返回业务数据**（输出 `Body` 固定 `*humaframe.Envelope[载荷类型]`）。校验在 huma 解析阶段按 schema
    标签完成；不要在这里包信封，也不要挑状态码。
 7. `internal/server/router.go`：用 `humaframe.Register(api, huma.Operation{...}, handler)` 注册
    （信封由签名约束，不用逐条包装；新建设 `DefaultStatus: http.StatusCreated`），失败码用
@@ -327,6 +375,7 @@ handler ──> service ──> repository ──> model
 | `configs/cache.yml` | `cache.*` |
 | `configs/jwt.yml` | `jwt.*`（`secret` 刻意留空，可用密钥不入库；`max_login_fail` / `login_fail_window` 决定账号锁定策略，默认 5 次 / 15 分钟，是契约 3.1 节的行为，改动即改对外行为） |
 | `configs/log.yml` | `log.*` |
+| `configs/plugin.yml` | `plugin.*`（`dir` / `hot_reload` / `reload_interval` / `disabled`） |
 
 `database` 保持**一份文件**：三种驱动的键名一致（`driver/dsn/host/port/user/password/name/params`），
 差异只在取值，文件用注释分区写清 SQLite / PostgreSQL / MySQL 各给什么
@@ -373,6 +422,9 @@ go build -ldflags "-X main.envPrefix=ORDERS" ./cmd/server
 | `cache.driver` | `memory`（落盘 `data/cache.snapshot`） | 也可 `redis`；`fallback_to_memory` 生产应为 false |
 | `jwt.secret` | 基线留空 | 本地 `.env` 里设 `JWT_SECRET`；生产必须 32 位以上随机串（空则启动报错并指向 `.env`） |
 | `log.level` / `log.format` | `info` / `text` | 生产建议 json |
+| `plugin.dir` | `data/plugins` | 插件产物目录；目录不存在不是错误，此时插件路由一律回 `404` |
+| `plugin.hot_reload` | `false` | 开发期热重载：产物变了自动重载；生产建议关 |
+| `plugin.disabled` | 空 | 被禁用的插件名（逗号分隔）；访问它们的路由回 `404` |
 - 密码、JWT 密钥、DSN 生产一律走环境变量，不进仓库。
 - 启动期就校验（`config.Validate`）：驱动名、必填项、生产环境的密钥长度、seed 开关、
   `cors_origins` 非空，以及几个时长/间隔不能为负（负值会在 `time.NewTicker` 里 panic）。
@@ -406,6 +458,8 @@ task fmt                 # gofmt
 task lint                # go vet + staticcheck（后者管「写了没人调用」这类死代码）
 task test                # 单元测试
 task build               # 产物到 bin/app-server，版本号取 git tag（见第 0 节）
+task types               # 打印插件能力目录（插件侧据此生成类型）
+task openapi             # 输出 OpenAPI 文档（-out <路径> 写文件；前端据此生成类型）
 ```
 
 首次启动会自动建表并写入 `app.seed_admin_*` 那个账号；`data/` 下是 SQLite 与缓存快照，
@@ -440,5 +494,6 @@ docker rm -f probe-redis
 - 不要在 `internal/pkg` 里加与项目相关的类型（那等于把业务下沉到叶子包）。
 - 不要为了「以后可能用到」预留没有调用方的抽象；有第二个调用方时再抽。
 - 不要新增第二套错误处理 / 响应格式 / 日志库；先用现有的。
+- 不要在业务包里 import `modernc.org/quickjs`：VM 交互收敛在 `internal/pluginhost`。
 - 不要 import 仓库根或其他子项目的代码，也不要读它们的文件当配置（对外只走 HTTP）。
 - 不要让本目录的构建依赖目录之外的某个文件或变量：单独拷出去必须还能 `task install && task build`。
