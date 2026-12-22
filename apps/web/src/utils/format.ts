@@ -1,23 +1,14 @@
-/** 把后端返回的 RFC3339 时间格式化成「本地 yyyy-MM-dd HH:mm」。 */
-export function formatDateTime(iso: string): string {
-  if (!iso) return '-'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '-'
+/**
+ * 时间格式化。
+ *
+ * 只在这里做一次：页面里各写一份 new Date(x).toLocaleString()，
+ * 时区、空值与非法值的处理就会各不相同。
+ */
 
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
-    `${pad(d.getHours())}:${pad(d.getMinutes())}`
-  )
-}
-
-/** 把对象拼成查询串，自动跳过空值（空串、null、undefined）。 */
-export function toQuery(params: Record<string, unknown>): string {
-  const search = new URLSearchParams()
-  Object.entries(params).forEach(([key, value]) => {
-    if (value === undefined || value === null || value === '') return
-    search.set(key, String(value))
-  })
-  const qs = search.toString()
-  return qs ? `?${qs}` : ''
+/** 把 RFC3339 字符串格式成本地时间；空值与非法值返回 '-'。 */
+export function formatDateTime(value?: string | null): string {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  return date.toLocaleString('zh-CN', { hour12: false })
 }

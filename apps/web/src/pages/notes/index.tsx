@@ -1,203 +1,335 @@
-import { useState } from 'react'
-import { PlusOutlined } from '@ant-design/icons'
-import {
-  Alert,
-  App as AntApp,
-  Button,
-  Form,
-  Input,
-  Modal,
-  Popconfirm,
-  Space,
-  Table,
-  Typography,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { toast } from 'sonner'
+import { z } from 'zod'
 
-import { createNote, deleteNote, listNotes, updateNote } from '@/api/notes'
-import { PageHeader } from '@/components/page'
-import { DEFAULT_PAGE_SIZE } from '@/constants'
-import { useList } from '@/hooks/use-list'
-import type { NoteItem } from '@/types'
+import { ApiError } from '@/api/client'
+import * as notesApi from '@/api/notes'
+import type { NoteItem } from '@/api/notes'
+import { PageHeader } from '@/components/page/PageHeader'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
 import { formatDateTime } from '@/utils/format'
 
-interface NoteFormValues {
-  title: string
-  content?: string
-}
+const PAGE_SIZE = 10
+
+const noteSchema = z.object({
+  title: z.string().min(1, '请输入标题').max(128, '标题最长 128 字'),
+  content: z.string().max(20000, '正文最长 20000 字'),
+})
+
+type NoteValues = z.infer<typeof noteSchema>
+
+const features = tableFeatures({})
+const helper = createColumnHelper<typeof features, NoteItem>()
 
 /**
  * 示例列表页。
  *
- * 这一页演示的是「一个列表页最少要有哪几件事」：
- * 查询条件、分页、新建/编辑、删除、错误提示。
- * 接真实业务时按同样的骨架替换字段即可。
+ * 三块状态各管各的：查询条件（页码 / 关键字）、react-query 的数据、
+ * 弹窗三件套（表单 + 开关 + 正在编辑的那条）。提交成功后失效列表查询，
+ * 不做本地乐观更新——服务端已经算好分页与总数，本地改一遍反而对不上。
  */
 export function NotesPage() {
-  const { message } = AntApp.useApp()
-
+  const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [keyword, setKeyword] = useState('')
+  const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<NoteItem | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<NoteItem | null>(null)
 
-  // 查询参数放进 deps：page 或 keyword 一变，hook 自动重新取数。
-  const { data, loading, error, reload } = useList(
-    () => listNotes({ page, page_size: DEFAULT_PAGE_SIZE, keyword }),
-    [page, keyword],
+  const listQuery = useQuery({
+    queryKey: ['notes', page, keyword],
+    queryFn: () =>
+      notesApi.listNotes({ page, page_size: PAGE_SIZE, keyword: keyword || undefined }),
+  })
+
+  const saveMutation = useMutation({
+    mutationFn: async (values: NoteValues) => {
+      if (editing) {
+        // PUT 是全量覆盖：content 也要带上，漏了等于清空正文。
+        // updated_at 是乐观锁版本：带上它，后端才能判断有没有人改过。
+        return notesApi.updateNote(editing.id, {
+          title: values.title,
+          content: values.content,
+          updated_at: editing.updated_at,
+        })
+      }
+      return notesApi.createNote({ title: values.title, content: values.content })
+    },
+    onSuccess: () => {
+      toast.success(editing ? '已保存' : '已创建')
+      setFormOpen(false)
+      setEditing(null)
+      void queryClient.invalidateQueries({ queryKey: ['notes'] })
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : '操作失败，请稍后重试')
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => notesApi.deleteNote(id),
+    onSuccess: () => {
+      toast.success('已删除')
+      setPendingDelete(null)
+      void queryClient.invalidateQueries({ queryKey: ['notes'] })
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : '删除失败，请稍后重试')
+    },
+  })
+
+  const form = useForm<NoteValues>({
+    resolver: zodResolver(noteSchema),
+    defaultValues: { title: '', content: '' },
+  })
+
+  const data = useMemo(() => listQuery.data?.list ?? [], [listQuery.data])
+
+  const columns = useMemo(
+    () =>
+      helper.columns([
+        helper.accessor('title', { header: '标题' }),
+        helper.accessor('content', {
+          header: '正文',
+          cell: (info) => (
+            <span className="line-clamp-2 block max-w-xl text-muted-foreground">
+              {info.getValue() || '—'}
+            </span>
+          ),
+        }),
+        helper.accessor('updated_at', {
+          header: '更新时间',
+          cell: (info) => formatDateTime(info.getValue()),
+        }),
+        helper.display({
+          id: 'actions',
+          header: '操作',
+          cell: (info) => {
+            const row = info.row.original
+            return (
+              <div className="flex gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setEditing(row)
+                    form.reset({ title: row.title, content: row.content ?? '' })
+                    setFormOpen(true)
+                  }}
+                >
+                  <Pencil className="size-4" />
+                  编辑
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setPendingDelete(row)}>
+                  <Trash2 className="size-4" />
+                  删除
+                </Button>
+              </div>
+            )
+          },
+        }),
+      ]),
+    [form],
   )
 
-  const [form] = Form.useForm<NoteFormValues>()
-  const [open, setOpen] = useState(false)
-  const [editing, setEditing] = useState<NoteItem | null>(null)
-  const [saving, setSaving] = useState(false)
-
-  const openCreate = () => {
-    setEditing(null)
-    form.resetFields()
-    setOpen(true)
-  }
-
-  const openEdit = (record: NoteItem) => {
-    setEditing(record)
-    form.setFieldsValue({ title: record.title, content: record.content })
-    setOpen(true)
-  }
-
-  const submit = async () => {
-    const values = await form.validateFields()
-    setSaving(true)
-    try {
-      if (editing) {
-        // 带上 updated_at：服务端据此做乐观锁，别人先改过会返回 409。
-        await updateNote(editing.id, { ...values, updated_at: editing.updated_at })
-      } else {
-        await createNote(values)
-      }
-      message.success(editing ? '已保存' : '已创建')
-      setOpen(false)
-      reload()
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : '保存失败')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const remove = async (record: NoteItem) => {
-    try {
-      await deleteNote(record.id)
-      message.success('已删除')
-      reload()
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : '删除失败')
-    }
-  }
-
-  const columns: ColumnsType<NoteItem> = [
-    { title: '标题', dataIndex: 'title', width: 240 },
-    {
-      title: '内容',
-      dataIndex: 'content',
-      render: (value: string) => (
-        <Typography.Text className="table-cell-wrap">{value || '-'}</Typography.Text>
-      ),
-    },
-    {
-      title: '创建时间',
-      dataIndex: 'created_at',
-      width: 160,
-      render: (value: string) => formatDateTime(value),
-    },
-    {
-      title: '操作',
-      width: 140,
-      render: (_, record) => (
-        <Space size={4}>
-          <Button type="link" size="small" onClick={() => openEdit(record)}>
-            编辑
-          </Button>
-          <Popconfirm
-            title="删除这条记录？"
-            description="删除后不可在界面上恢复。"
-            okText="删除"
-            cancelText="取消"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => void remove(record)}
-          >
-            <Button type="link" size="small" danger>
-              删除
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ]
+  const table = useTable({ features, columns, data })
+  const total = listQuery.data?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <>
+    <div>
       <PageHeader
-        title="示例模块"
-        description="演示 model → repository → service → handler 的完整链路，接业务时替换掉。"
-        extra={
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+        title="示例数据"
+        description="后端 /api/v1/notes 的分页列表：字段与类型由 types:sync 生成，前端不手写。"
+        actions={
+          <Button
+            onClick={() => {
+              setEditing(null)
+              form.reset({ title: '', content: '' })
+              setFormOpen(true)
+            }}
+          >
+            <Plus className="size-4" />
             新建
           </Button>
         }
       />
 
-      <Space style={{ marginBottom: 16 }}>
-        <Input.Search
-          allowClear
-          placeholder="按标题搜索"
-          style={{ width: 240 }}
-          onSearch={(value) => {
-            setKeyword(value.trim())
-            // 换条件必须回到第一页：停在第 3 页而新条件只有 1 页时，
-            // 列表会是空的，看起来像「没搜到」。
-            setPage(1)
-          }}
-        />
-      </Space>
+      <Card>
+        <CardContent className="space-y-4">
+          <div className="flex gap-2">
+            <Input
+              className="max-w-xs"
+              placeholder="按标题 / 正文包含匹配"
+              value={keyword}
+              onChange={(event) => {
+                setKeyword(event.target.value)
+                setPage(1)
+              }}
+            />
+          </div>
 
-      {error ? (
-        <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />
-      ) : null}
+          {listQuery.isPending ? (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <Skeleton key={index} className="h-10 w-full" />
+              ))}
+            </div>
+          ) : listQuery.isError ? (
+            <p className="py-8 text-center text-sm text-destructive">
+              {listQuery.error instanceof ApiError
+                ? listQuery.error.message
+                : '加载失败，请稍后重试'}
+            </p>
+          ) : data.length === 0 ? (
+            <p className="py-12 text-center text-sm text-muted-foreground">没有数据</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((group) => (
+                  <TableRow key={group.id}>
+                    {group.headers.map((header) => (
+                      <TableHead key={header.id}>
+                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {table.getRowModel().rows.map((row) => (
+                  <TableRow key={row.id}>
+                    {row.getAllCells().map((cell) => (
+                      <TableCell key={cell.id}>
+                        <table.FlexRender cell={cell} />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
 
-      <Table<NoteItem>
-        rowKey="id"
-        size="middle"
-        loading={loading}
-        columns={columns}
-        dataSource={data?.list ?? []}
-        pagination={{
-          current: page,
-          pageSize: DEFAULT_PAGE_SIZE,
-          total: data?.total ?? 0,
-          showSizeChanger: false,
-          onChange: setPage,
-        }}
-      />
+          <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <span>共 {total} 条</span>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage((value) => Math.max(1, value - 1))}
+              >
+                上一页
+              </Button>
+              <span className="flex items-center">
+                第 {page} / {totalPages} 页
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((value) => value + 1)}
+              >
+                下一页
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
-      <Modal
-        title={editing ? '编辑' : '新建'}
-        open={open}
-        confirmLoading={saving}
-        onOk={() => void submit()}
-        onCancel={() => setOpen(false)}
-        destroyOnHidden
-      >
-        <Form<NoteFormValues> form={form} layout="vertical" preserve={false}>
-          <Form.Item
-            name="title"
-            label="标题"
-            rules={[{ required: true, message: '请输入标题' }, { max: 128, message: '最长 128 字' }]}
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing ? '编辑' : '新建'}</DialogTitle>
+            <DialogDescription>
+              标题必填；正文留空表示空正文（PUT 是全量覆盖，不是局部更新）。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={form.handleSubmit((values) => saveMutation.mutate(values))}
           >
-            <Input placeholder="标题" />
-          </Form.Item>
-          <Form.Item name="content" label="内容">
-            <Input.TextArea rows={4} placeholder="内容" />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </>
+            <div className="space-y-2">
+              <Label htmlFor="note-title">标题</Label>
+              <Input id="note-title" {...form.register('title')} />
+              {form.formState.errors.title && (
+                <p className="text-xs text-destructive">{form.formState.errors.title.message}</p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="note-content">正文</Label>
+              <Textarea id="note-content" rows={6} {...form.register('content')} />
+              {form.formState.errors.content && (
+                <p className="text-xs text-destructive">{form.formState.errors.content.message}</p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={saveMutation.isPending}>
+                {saveMutation.isPending ? '保存中…' : '保存'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null)
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>确认删除</DialogTitle>
+            <DialogDescription>
+              删除「{pendingDelete?.title}」后不可见（服务端是软删除）。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (pendingDelete) deleteMutation.mutate(pendingDelete.id)
+              }}
+            >
+              删除
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }

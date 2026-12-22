@@ -1,11 +1,12 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
-// 开发期把 /api 代理到本地后端，前端代码统一用相对路径；
+// 开发期把 /api 与 /x 代理到本地后端，前端代码统一用相对路径；
 // 部署时由网关接管，不需要改代码。
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   resolve: {
     // 与 tsconfig.json 的 compilerOptions.paths 保持一致：@/* -> src/*
     //
@@ -24,19 +25,17 @@ export default defineConfig({
       output: {
         // 按依赖族拆分，避免一个 1MB+ 的 vendor 包卡住首屏。
         // 只归类「体积大且版本独立」的两族，其余交给 rollup 自己决定：
-        // 把所有第三方都塞进一个 vendor，反而会和 antd 互相引用成环
-        // （构建时会报 Circular chunk: vendor -> antd -> vendor）。
+        // 把所有第三方都塞进一个 vendor，循环引用反而更难排查。
         manualChunks(id) {
           if (!id.includes('node_modules')) return
-          if (
-            id.includes('/antd/') ||
-            id.includes('/rc-') ||
-            id.includes('@ant-design') ||
-            id.includes('/dayjs/')
-          ) {
-            return 'antd'
+          // 用包名精确匹配：用 includes('/react') 会把 @tanstack/react-query
+          // 也算进 react 那一份，两边互相 import 就成了循环 chunk。
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/.test(id)) {
+            return 'react'
           }
-          if (id.includes('/react') || id.includes('/scheduler/')) return 'react'
+          if (/[\\/]node_modules[\\/](@tanstack|openapi-fetch)[\\/]/.test(id)) {
+            return 'query'
+          }
         },
       },
     },
@@ -44,7 +43,14 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      // 业务接口：/api/v1/...
       '/api': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: true,
+      },
+      // 插件接口：/x/<插件名>/...
+      // 插件路由不进 OpenAPI，形状由插件自己决定，所以单独代理一条前缀。
+      '/x': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
       },

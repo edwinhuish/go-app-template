@@ -1,20 +1,14 @@
-import { Button, Result } from 'antd'
+import { Button } from '@/components/ui/button'
 import { useNavigate } from 'react-router'
 
-/** 兜底页：地址写错时给一个明确的出口，而不是空白。 */
+/** 404 页。路由没匹配上时展示。 */
 export function NotFoundPage() {
   const navigate = useNavigate()
-
   return (
-    <Result
-      status="404"
-      title="404"
-      subTitle="页面不存在"
-      extra={
-        <Button type="primary" onClick={() => navigate('/notes', { replace: true })}>
-          回到首页
-        </Button>
-      }
-    />
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+      <p className="text-4xl font-semibold">404</p>
+      <p className="text-sm text-muted-foreground">页面不存在，或者已经被移走了。</p>
+      <Button onClick={() => navigate('/')}>回到首页</Button>
+    </div>
   )
 }

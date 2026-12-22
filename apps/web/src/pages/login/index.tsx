@@ -1,85 +1,97 @@
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
+import { useForm } from 'react-hook-form'
 import { useLocation, useNavigate } from 'react-router'
-import { LockOutlined, UserOutlined } from '@ant-design/icons'
-import { App as AntApp, Button, Card, Form, Input, Typography } from 'antd'
+import { z } from 'zod'
 
-import { useAuth } from '@/providers/auth'
+import { ApiError } from '@/api/client'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { useAuthStore } from '@/stores/auth'
 
-interface LoginFormValues {
-  username: string
-  password: string
-}
+const loginSchema = z.object({
+  username: z.string().min(1, '请输入用户名'),
+  password: z.string().min(1, '请输入密码'),
+})
+
+type LoginValues = z.infer<typeof loginSchema>
 
 /**
  * 登录页。
  *
- * 不套 AppLayout：未登录时不该看到导航，否则点进去每一条都是 401。
- * 路由层已经把它放在受保护段之外，这里只管表单。
+ * 校验用 zod + react-hook-form：规则写在 schema 里，提交前先过一遍，
+ * 服务端返回的 40001/40101 再落到提示条上。
  */
 export function LoginPage() {
-  const { login } = useAuth()
+  const signIn = useAuthStore((state) => state.signIn)
   const navigate = useNavigate()
   const location = useLocation()
-  const { message } = AntApp.useApp()
-  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  const onFinish = async (values: LoginFormValues) => {
-    setSubmitting(true)
+  const form = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { username: '', password: '' },
+  })
+
+  async function onSubmit(values: LoginValues) {
+    setError(null)
     try {
-      await login(values.username, values.password)
-
-      // 被弹回登录页时记住原地址，登进来直接回原处，而不是一律回首页。
+      await signIn(values.username, values.password)
       const from = (location.state as { from?: string } | null)?.from
-      navigate(from && from !== '/login' ? from : '/notes', { replace: true })
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : '登录失败')
-    } finally {
-      setSubmitting(false)
+      navigate(from ?? '/notes', { replace: true })
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '登录失败，请稍后重试')
     }
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100%',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#f5f5f5',
-      }}
-    >
-      <Card style={{ width: 360 }}>
-        <Typography.Title level={4} style={{ marginTop: 0, textAlign: 'center' }}>
-          登录
-        </Typography.Title>
-
-        <Form<LoginFormValues> layout="vertical" onFinish={onFinish} requiredMark={false}>
-          <Form.Item
-            name="username"
-            label="账号"
-            rules={[{ required: true, message: '请输入账号' }]}
-          >
-            <Input prefix={<UserOutlined />} placeholder="账号" autoComplete="username" />
-          </Form.Item>
-          <Form.Item
-            name="password"
-            label="密码"
-            rules={[{ required: true, message: '请输入密码' }]}
-          >
-            <Input.Password
-              prefix={<LockOutlined />}
-              placeholder="密码"
-              autoComplete="current-password"
-            />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" block loading={submitting}>
-            登录
-          </Button>
-        </Form>
-
-        <Typography.Paragraph type="secondary" style={{ margin: '16px 0 0', fontSize: 12 }}>
-          开发环境默认账号 admin / admin123，见 apps/server/configs/app.yml.example。
-        </Typography.Paragraph>
+    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-6">
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle>登录</CardTitle>
+          <CardDescription>用后端种子账号登录：默认 admin / admin123</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)}>
+            {error && (
+              <Alert variant="destructive">
+                <AlertTitle>登录失败</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="username">用户名</Label>
+              <Input
+                id="username"
+                autoComplete="username"
+                placeholder="admin"
+                {...form.register('username')}
+              />
+              {form.formState.errors.username && (
+                <p className="text-xs text-destructive">{form.formState.errors.username.message}</p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">密码</Label>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••"
+                {...form.register('password')}
+              />
+              {form.formState.errors.password && (
+                <p className="text-xs text-destructive">{form.formState.errors.password.message}</p>
+              )}
+            </div>
+            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+              {form.formState.isSubmitting ? '登录中…' : '登录'}
+            </Button>
+          </form>
+        </CardContent>
       </Card>
     </div>
   )

@@ -1,0 +1,10 @@
+# 构建产物与依赖
+dist/
+node_modules/
+
+# 生成物：由 types:sync 产出，格式由生成器负责
+src/api/schema.d.ts
+
+# 文档与后端契约副本不进 prettier：markdown 的表格对齐会被重排，diff 全是噪音
+*.md
+openapi.json

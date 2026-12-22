@@ -67,9 +67,32 @@ tasks:
       - '{{.PNPM}} run build'
 
   lint:
-    desc: 类型检查（本工程没有 eslint，tsc 这一步就是主要防线）
+    # 只检查不改写：tsc --noEmit 不落盘。格式由 task fmt 负责，
+    # 检查与改写混在一个命令里时，CI 跑一次就把代码改掉了。
+    desc: 类型检查（tsc --noEmit，只检查不改写）
     cmds:
-      - '{{.PNPM}} run typecheck'
+      - '{{.PNPM}} run lint'
+
+  fmt:
+    desc: 格式化代码（prettier --write）
+    cmds:
+      - '{{.PNPM}} run fmt'
+
+  types:sync:
+    # 由后端的 OpenAPI 文档生成 src/api/schema.d.ts。
+    #
+    # 文档是 openapi.json（后端契约在本目录的副本，由仓库根的 task types:sync
+    # 用后端导出的文档刷新）。类型不手写：后端改了字段，重新生成一次即可。
+    desc: 由后端 OpenAPI 文档生成前端类型（src/api/schema.d.ts）
+    env:
+      ARGS: '{{.CLI_ARGS}}'
+    cmds:
+      - cmd: |
+          # 参数原样透传：Task 会把每个参数按 shell 规则加引号后拼成一串，
+          # eval 是为了复原参数边界（含空格的路径不会被拆开）。
+          eval "set -- ${ARGS:-}"
+          node scripts/generate-schema.mjs "$@"
+        silent: true
 
   preview:
     desc: 预览打包结果

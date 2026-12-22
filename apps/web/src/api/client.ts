@@ -1,77 +1,93 @@
-// 统一的 HTTP 客户端：注入令牌、拆包 {code,message,data}、把业务错误变成异常。
-//
-// 所有页面都从这里出去，所以「带令牌」「判错误码」「401 清登录态」只写一遍。
-// 换成 axios / react-query 时，也替换这个文件即可，页面不必改。
+import createClient from 'openapi-fetch'
 
-import { API_BASE, TOKEN_KEY } from '@/constants'
+import { clearToken, getToken } from '@/lib/token'
+import type { paths } from './schema'
 
-/** 业务错误：带后端的 code，页面可以据此做分支（比如 409 提示刷新重试）。 */
+/**
+ * 业务接口客户端。
+ *
+ * 路径与参数类型全部来自 ./schema（后端 OpenAPI 的生成物）：
+ * 后端改了接口，这里跟着变，前端不再手写一份「接口长得一样」的断言。
+ */
+export const api = createClient<paths>({
+  // 走相对路径：开发期由 vite 代理到本地后端，部署时由网关接管。
+  baseUrl: '',
+})
+
+api.use({
+  onRequest({ request }) {
+    const token = getToken()
+    if (token) {
+      request.headers.set('Authorization', `Bearer ${token}`)
+    }
+    return request
+  },
+  onResponse({ response }) {
+    // 登录态失效：本地令牌立刻作废。
+    // 路由层只看「有没有令牌」决定送不送回登录页，所以必须在这里清掉，
+    // 否则页面会带着一个必然 401 的令牌继续发请求。
+    if (response.status === 401) {
+      clearToken()
+    }
+    return response
+  },
+})
+
+/**
+ * ApiError 是前端唯一的错误类型。
+ *
+ * 页面只按 code 分支、按 message 展示，不去解析响应体：
+ * 拆包与错误折叠都在这一层做完（见 unwrap）。
+ */
 export class ApiError extends Error {
-  code: number
+  /** 业务码，与后端码表一致（0 成功，非 0 失败）。 */
+  readonly code: number
+  /** HTTP 状态码。 */
+  readonly status: number
+  /** 请求 ID，与响应头 X-Request-ID 一致；报障时把它给到后端。 */
+  readonly requestId?: string
 
-  constructor(message: string, code: number) {
+  constructor(status: number, code: number, message: string, requestId?: string) {
     super(message)
     this.name = 'ApiError'
+    this.status = status
     this.code = code
+    this.requestId = requestId
   }
 }
 
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY)
-}
-
-export function setToken(token: string | null) {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token)
-  } else {
-    localStorage.removeItem(TOKEN_KEY)
-  }
-}
-
-interface ApiBody<T> {
+/** 成功响应的信封形状：后端只有这一种成功体（见契约 api.md）。 */
+export interface Envelope<T> {
   code: number
   message: string
   data: T
+  request_id: string
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers)
-  if (!(init?.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json')
-  }
-
-  const token = getToken()
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`)
-  }
-
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE}${path}`, { ...init, headers })
-  } catch {
-    // fetch 只在网络层失败时 reject，这里统一成一句人话：
-    // 后端没起、代理配错、断网都会走到这。
-    throw new ApiError('网络异常，请检查后端服务是否已启动', -1)
-  }
-
-  const body = (await res.json().catch(() => null)) as ApiBody<T> | null
-
-  if (!res.ok || !body || body.code !== 0) {
-    // 401 时清掉本地令牌：留着它，页面会一直以为自己是登录态。
-    if (res.status === 401) {
-      setToken(null)
-    }
-    throw new ApiError(body?.message || `请求失败 (${res.status})`, body?.code ?? res.status)
-  }
-
-  return body.data
+/** 把后端的失败体折成 ApiError。 */
+function toApiError(error: unknown, response: Response): ApiError {
+  const body = error as { code?: number; message?: string; request_id?: string } | undefined
+  const code = typeof body?.code === 'number' ? body.code : 0
+  const message = body?.message || `请求失败（HTTP ${response.status}）`
+  return new ApiError(response.status, code, message, body?.request_id)
 }
 
-export const http = {
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) }),
-  put: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+/**
+ * 拆信封：成功取载荷，失败抛 ApiError。
+ *
+ * 后端成功体恒带 code/message/data/request_id，所以这里只判两件事：
+ * HTTP 层是不是失败、code 是不是 0。两者都过才把 data 交出去。
+ */
+export function unwrap<T>(result: { data?: unknown; error?: unknown; response: Response }): T {
+  if (result.error !== undefined) {
+    throw toApiError(result.error, result.response)
+  }
+  const envelope = result.data as Envelope<T> | undefined
+  if (!envelope) {
+    throw new ApiError(result.response.status, 0, '响应体为空')
+  }
+  if (envelope.code !== 0) {
+    throw new ApiError(result.response.status, envelope.code, envelope.message, envelope.request_id)
+  }
+  return envelope.data
 }

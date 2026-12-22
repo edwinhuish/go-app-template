@@ -1,17 +1,20 @@
-import { http } from '@/api/client'
-import type { LoginResult, UserInfo } from '@/types'
+import { api, unwrap } from './client'
+import type { components } from './schema'
 
-/** 登录，返回令牌与账号信息。 */
-export function login(username: string, password: string) {
-  return http.post<LoginResult>('/auth/login', { username, password })
+export type UserInfo = components['schemas']['UserInfo']
+export type LoginResult = components['schemas']['LoginResponse']
+
+/** 登录：返回令牌与账号信息。 */
+export async function login(username: string, password: string): Promise<LoginResult> {
+  return unwrap<LoginResult>(await api.POST('/api/v1/auth/login', { body: { username, password } }))
 }
 
-/** 取当前登录身份。令牌失效时会抛 ApiError(401)，由调用方清登录态。 */
-export function profile() {
-  return http.get<UserInfo>('/auth/profile')
+/** 登出：删除服务端会话。失败不阻断前端清理（本地令牌照样清）。 */
+export async function logout(): Promise<void> {
+  unwrap<components['schemas']['LogoutResult']>(await api.POST('/api/v1/auth/logout'))
 }
 
-/** 登出，服务端删除会话。 */
-export function logout() {
-  return http.post<{ logged_out: boolean }>('/auth/logout')
+/** 当前登录身份。 */
+export async function profile(): Promise<UserInfo> {
+  return unwrap<UserInfo>(await api.GET('/api/v1/auth/profile'))
 }
