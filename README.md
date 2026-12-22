@@ -9,7 +9,9 @@ Go 后端 + React 管理端的 monorepo 模板：分层清晰、零依赖即可�
 |---|---|
 | 后端 | [`apps/server/AGENTS.md`](apps/server/AGENTS.md) |
 | 前端 | [`apps/web/AGENTS.md`](apps/web/AGENTS.md) |
+| 插件 | [`apps/plugins/AGENTS.md`](apps/plugins/AGENTS.md) |
 | 接口字段 / 错误码（跨端） | [`docs/contracts/api.md`](docs/contracts/api.md) |
+| 插件协议（宿主 ↔ 插件） | [`docs/contracts/plugins.md`](docs/contracts/plugins.md) |
 | 想看全局 | [`docs/architecture.md`](docs/architecture.md) 与 [`AGENTS.md`](AGENTS.md) |
 
 > 仓库里带了一个示例模块 `Note`（`apps/server/internal/**/note*.go` 与前端 `pages/notes`），
@@ -34,7 +36,7 @@ Go 后端 + React 管理端的 monorepo 模板：分层清晰、零依赖即可�
 |---|---|---|
 | Go | ≥ 1.27 | 见 `apps/server/go.mod` |
 | Node | ≥ 20 | 前端 |
-| pnpm | ≥ 11 | 版本锁在 `apps/web/package.json` 的 `packageManager` |
+| pnpm | ≥ 11 | 版本锁在 `apps/web/package.json` 与 `apps/plugins/package.json` 的 `packageManager` |
 | `task` | 任意近期版本 | 安装方式见文末 |
 
 ```bash
@@ -55,6 +57,8 @@ task server:dev              # 后端 :8080（air 热重载）—— 另开一�
   每个都派发到 `apps/` 下所有子项目的同名任务（子项目没定义就跳过）。
 - **单个端**：`task server:build`、`task web:dev` —— 任务名里带子项目名，由根 Taskfile
   的 `includes` 直接把任务和参数交给那一端的 `Taskfile.yml`，根目录不参与，参数零解析。
+- **并行开发**：`task dev:all` 同时起插件、后端与前端，Ctrl-C 统一回收子进程
+  （`task dev` 保持逐个派发的语义不变）。
 
 需要传参数的放进 `--` 之后：`task install -- --ci`、`task server:dev -- --db=pg --once`。
 参数原样交给子项目，根不校验内容（详见「命令与参数」）。
@@ -81,6 +85,7 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 ├── apps/
 │   ├── server/                   Go 服务
 │   │   ├── AGENTS.md             后端规范正本（只此一份）
+│   │   ├── cmd/catalog/          打印插件能力目录（插件侧按它生成类型）
 │   │   ├── cmd/server/           入口：解析参数 → 装配 → 启停
 │   │   ├── configs/              分模块配置基线（app/http/database/cache/jwt/log 各一份 .yml，入库）
 │   │   ├── internal/
@@ -92,6 +97,7 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 │   │   │   ├── infra/            database / cache / logger
 │   │   │   ├── model/            表结构
 │   │   │   ├── pkg/              errs / response / dialect / role（叶子依赖）
+│   │   │   ├── pluginhost/       插件宿主：QuickJS 虚拟机、能力判定、/x/ 插件路由
 │   │   │   ├── repository/       数据访问（接口 + gorm 实现）
 │   │   │   ├── server/           huma 引擎、路由表、middleware、OpenAPI 生成
 │   │   │   └── service/          业务规则、事务、模型↔契约互转
@@ -99,18 +105,29 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 │   │   ├── .air.toml             热重载配置
 │   │   ├── Dockerfile            多阶段构建
 │   │   └── Taskfile.yml          后端任务
-│   └── web/                      React 管理端
+│   ├── plugins/                  插件子项目（TypeScript + esbuild）
+│   │   ├── AGENTS.md             插件规范正本（只此一份）
+│   │   ├── bin/plugin-cli.mjs    插件 CLI：生成模板 / 生成类型 / 打包
+│   │   ├── plugins/hello/        示例插件（模板只留这一个）
+│   │   ├── src/                  插件 SDK：运行时 + 由能力目录生成的类型声明
+│   │   └── Taskfile.yml          插件任务
+│   └── web/                      React 管理端（Vite + TS + tailwind/shadcn）
 │       ├── AGENTS.md             前端规范正本（只此一份）
-│       ├── src/{api,components,config,constants,hooks,pages,providers,router,types,utils}
+│       ├── openapi.json          后端契约在本目录的副本（由 task types:sync 刷新）
+│       ├── scripts/              类型生成脚本（openapi.json → src/api/schema.d.ts）
+│       ├── src/{api,components,config,constants,lib,pages,providers,router,stores,utils}
 │       └── Taskfile.yml          前端任务
 ├── AGENTS.md                    规范索引：改哪端读哪份 + 命名与维护规则
 ├── docs/
 │   ├── architecture.md          跨端全景（不写单端规范）
-│   └── contracts/api.md         接口协议与错误码正本（两端共用）
+│   └── contracts/
+│       ├── api.md               接口协议与错误码正本（前后端共用）
+│       └── plugins.md           插件协议正本（宿主 ↔ 插件）
 ├── .github/workflows/
-│   ├── ci.yml                   提交即跑的检查（编译、vet + staticcheck、gofmt、-race 单测、前端类型检查、文档自检）
+│   ├── ci.yml                   提交即跑的检查（编译、vet + staticcheck、gofmt、-race 单测、前端与插件侧类型检查、文档自检）
 │   └── release.yml              发版流水线（tag 触发：编译、打包、发 Release、推镜像）
 ├── scripts/
+│   ├── dev-all.sh               并行启动各端开发环境（SIGINT / SIGTERM 统一回收子进程）
 │   ├── task-entry.sh            全局入口：把 8 个命令派发到 apps/ 下所有子项目
 │   ├── release.sh               本地发版：改版本号 → 提交 → 打 tag → 推送
 │   ├── release-version.sh       解析本次发布的版本号（流水线用）
@@ -120,11 +137,13 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 └── VERSION.txt                  版本号快照（构建以 git tag 为准，无 .git 时兜底）
 ```
 
-规范按端存放：`apps/server/AGENTS.md` 与 `apps/web/AGENTS.md` 各管一端，且**各自自包含**
-——不链接根目录或其他子项目的文档，需要的接口形状就写在自己文件里；根目录的
-[`AGENTS.md`](AGENTS.md) 只是索引。引用方向单向：根目录文档可以指向 `apps/`，反之不行。
-两端共用的接口协议在 [`docs/contracts/api.md`](docs/contracts/api.md) 定稿（评审基准），
-端级文档各留一份必要摘要，改契约时三处一起改。
+规范按端存放：`apps/server/AGENTS.md`、`apps/web/AGENTS.md` 与 `apps/plugins/AGENTS.md`
+各管一端，且**各自自包含**——不链接根目录或其他子项目的文档，需要的接口形状就写在自己
+文件里；根目录的 [`AGENTS.md`](AGENTS.md) 只是索引。引用方向单向：根目录文档可以指向
+`apps/`，反之不行。跨端的协议各有正本：前后端共用
+[`docs/contracts/api.md`](docs/contracts/api.md)，宿主与插件之间用
+[`docs/contracts/plugins.md`](docs/contracts/plugins.md)；端级文档各留一份必要摘要，
+改契约时三处一起改。
 
 ## 存储：默认零依赖
 
@@ -189,7 +208,11 @@ task -d apps/server run
 | `task server:build` | 只构建后端 |
 | `task server:test -- -run TestLogin` | 只跑后端测试；位置参数也能传 |
 | `task server:dev -- --db=pg --once` | 只起后端，开关直达后端 |
-| `task web:lint` | 只检查前端 |
+| `task web:lint` | 只检查前端（tsc，只检查不改写） |
+| `task web:types:sync` | 由后端契约重新生成前端类型（`src/api/schema.d.ts`） |
+| `task plugins:build` | 只打包插件产物（到 `apps/plugins/dist/`） |
+| `task plugins:new -- <名字>` | 生成一个插件模板 |
+| `task plugins:types -- --catalog <能力目录>` | 按能力目录生成插件侧类型 |
 | `task server:tool:air` | 后端自己的任务（`tool:air`）也能这样点 |
 | `task server:help` | 列出后端自己的任务（等价于 `cd apps/server && task`） |
 
@@ -209,6 +232,15 @@ task -d apps/server run
 | `task release` | 发版：先跑子项目的 `release`（若有），再问版本号 → 同步版本号 → 提交打 tag → 问是否推送 | `--version=` / `--remote=` / `--push=` / `--dry-run`，其余原样转给各子项目的 `release` |
 
 忘了有哪些命令就跑 `task help`（不带任何任务名也一样）。
+
+**根目录另有两个编排任务**（不派发，只在本仓库里做串联）：
+
+| 命令 | 作用 |
+|---|---|
+| `task dev:all` | 并行启动插件、后端、前端的开发环境；收到 Ctrl-C（SIGINT / SIGTERM）时统一回收全部子进程，不留占端口的残留 |
+| `task types:sync` | 同步两条类型链路：① 后端 OpenAPI 文档 → 前端 `src/api/schema.d.ts`；② 后端能力目录 → 插件侧 `.d.ts`。前端不再手写接口类型，两端不会漂移 |
+
+`task dev` 仍然是**逐个派发**（第一个长驻端占住终端），没有改成并行——脚本兼容性不变。
 
 ### 参数：`--` 之后原样往下传
 
@@ -429,7 +461,7 @@ Vite 的 proxy target，二选一，不要两边都改）。
 ### 替换之后
 
 - **改那一端的规范**：`apps/server/AGENTS.md` / `apps/web/AGENTS.md` 是那一端的规范正本，
-  旧的是 huma + gorm 分层、React + antd 约定；新工程换了框架，就把这份文件改成新工程的形状。
+  旧的是 huma + gorm 分层、React + tailwind/shadcn 约定；新工程换了框架，就把这份文件改成新工程的形状。
   留着过时的正本比没有更糟——AI 会照着它改。
   改的时候保持**自包含**：不链接根目录或另一端的文档，需要的接口形状、任务名直接写在里面。
 - **保持契约单向**：新的一端只通过 `docs/contracts/api.md` 与另一端见面，不要为了省事让它
@@ -463,8 +495,7 @@ apps/server/internal/service/note.go
 apps/server/internal/handler/note.go
 apps/server/internal/bootstrap/app.go        # models 清单 + 装配 + Handlers
 apps/server/internal/server/router.go        # 路由组
-apps/web/src/types/index.ts              # NoteItem
-apps/web/src/api/notes.ts                # 整个文件
+apps/web/src/api/notes.ts                # 整个文件（NoteItem 类型来自生成物，不手写）
 apps/web/src/pages/notes/                # 整个目录
 apps/web/src/router/index.tsx            # 路由
 apps/web/src/config/nav.ts               # 菜单项

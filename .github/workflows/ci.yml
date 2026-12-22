@@ -56,6 +56,31 @@ jobs:
       - name: 单元测试（含 race 检测）
         run: go test -race ./... -count=1
 
+      # 前端接口类型是生成的：后端改了接口却忘了跑 task types:sync，
+      # 前端就会拿着过期的字段继续写代码，漂移到编译期都看不出来。
+      # 这条把「忘了同步」变成红灯。
+      - name: 类型同步检查（前端契约副本是否最新）
+        run: |
+          set -e
+          go run ./cmd/openapi -out ../web/openapi.json
+          if ! git diff --quiet -- ../web/openapi.json; then
+            echo "apps/web/openapi.json 与后端契约不一致："
+            echo "  在仓库根跑 task types:sync，把改动一起提交"
+            git diff -- ../web/openapi.json
+            exit 1
+          fi
+
+      # 插件宿主用的是纯 Go 的 QuickJS（零 CGO），所以「能交叉编译」是它成立的前提：
+      # 这条一红，就说明某个依赖偷偷带上了 cgo。
+      - name: 交叉编译（零 CGO，5 个平台）
+        run: |
+          set -e
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 \
+              go build -o /dev/null ./cmd/server
+            echo "✓ ${target}"
+          done
+
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -86,7 +111,45 @@ jobs:
       - name: 类型检查
         run: pnpm run typecheck
 
+      # 格式漂移不影响构建，却会让编辑器每次打开都提示，久了就没人再看那条提示。
+      - name: 格式检查
+        run: pnpm run format:check
+
       - name: 构建
+        run: pnpm run build
+
+  plugins:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/plugins
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: apps/plugins/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: apps/plugins/pnpm-lock.yaml
+
+      - name: 安装依赖（严格按锁文件）
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm run typecheck
+
+      - name: 单元测试
+        run: pnpm run test
+
+      # 格式漂移不影响构建，却会让编辑器每次打开都提示，久了就没人再看那条提示。
+      - name: 格式检查
+        run: pnpm run format:check
+
+      - name: 打包插件
         run: pnpm run build
 
   # 文档自检。这三条在本地靠人手跑，漏一次就是「文档与代码各说一套」，

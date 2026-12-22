@@ -29,6 +29,18 @@ includes:
   web:
     taskfile: ./apps/web/Taskfile.yml
     dir: ./apps/web
+  plugins:
+    taskfile: ./apps/plugins/Taskfile.yml
+    dir: ./apps/plugins
+
+# ROOT 是仓库根目录的绝对路径。
+#
+# 它只服务一件事：把「框架层知道、某个子项目不该知道」的路径交给子项目。
+# 例如 types:sync 要把后端的能力目录交给插件侧生成类型——由根目录传绝对路径，
+# 两个子项目之间就不需要互相引用（apps → apps 是禁止的依赖方向）。
+vars:
+  ROOT:
+    sh: pwd
 
 # 全局命令的参数写在 `--` 之后（Task 自己的参数解析不接受裸 --ci / --db=pg），
 # 由根 Taskfile 放进 TASK_ARGS 环境变量交给 scripts/task-entry.sh。
@@ -83,14 +95,45 @@ tasks:
   dev:
     # interactive：开发进程要直连终端，否则 Ctrl-C 与热重载的输出都不对。
     # 逐个起：第一个端是长驻进程，它会一直占着终端，后面的端不会被执行。
-    # 多端同时开发请各开一个终端跑 `task server:dev` / `task web:dev`。
-    desc: 逐个启动所有子项目的开发环境（第一个长驻端会占住终端；多端用 task <端>:dev）
+    # 多端同时开发请各开一个终端跑 `task server:dev` / `task web:dev`，
+    # 或用 `task dev:all`（并行启动，Ctrl-C 统一回收）。
+    desc: 逐个启动所有子项目的开发环境（第一个长驻端会占住终端；多端用 task dev:all 或 task <端>:dev）
     silent: true
     interactive: true
     env:
       TASK_ARGS: '{{.CLI_ARGS}}'
     cmds:
       - 'scripts/task-entry.sh dev'
+
+  dev:all:
+    # 并行启动 plugins:dev / server:dev / web:dev。
+    #
+    # 与上面的 dev 是两套语义：dev 是**顺序**派发（第一个长驻端占住终端），
+    # 这条是**并行**。三个端各自是独立的进程组，收到 SIGINT / SIGTERM 时
+    # 统一回收——否则 air / vite 起的子进程会留在后台继续占端口。
+    desc: 并行启动所有子项目的开发环境（Ctrl-C 统一回收）
+    silent: true
+    cmds:
+      - 'scripts/dev-all.sh'
+
+  types:sync:
+    # 类型同步：一次跑完两条链路的类型生成。
+    #
+    #   1. 后端 OpenAPI 文档 → 前端 src/api/schema.d.ts（业务接口的字段与形状）
+    #   2. 后端能力目录     → 插件侧 .d.ts（插件能申请哪些权限）
+    #
+    # 两条链路的「源」都在后端：接口契约由路由注册生成，能力目录是随宿主编译
+    # 进二进制的正本。两端不互相 import，由根目录把路径传过去（见 vars.ROOT）——
+    # 这是唯一允许的跨界方向：框架 → apps。
+    #
+    # 改后端接口字段后跑这一条，前端类型与插件权限类型一起跟上，
+    # 手写的那份副本不会再悄悄漂移。
+    desc: 同步类型定义（后端契约 → 前端类型；后端能力目录 → 插件类型）
+    silent: true
+    cmds:
+      - task server:openapi -- --out "{{.ROOT}}/apps/web/openapi.json"
+      - task plugins:types -- --catalog "{{.ROOT}}/apps/server/internal/pluginhost/capabilities.json"
+      - task web:types:sync
 
   lint:
     desc: 检查所有子项目（格式化是 task fmt，不在这里顺手做）

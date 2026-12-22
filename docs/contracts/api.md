@@ -64,6 +64,7 @@
 | `42201` | 422 | 请求语义无法处理 | 框架级校验失败：字段缺失/格式不符、path 参数非法、query 类型错误。文案中文，可直接展示 |
 | `42901` | 429 | 请求过于频繁 | 同一 IP 的登录尝试超过阈值（20 次/分钟） |
 | `50001` | 500 | 服务内部错误 | 非业务错误统一折叠成这个码，真实原因只进日志 |
+| `50301` | 503 | 插件不可用 | 只出现在插件路由：产物装载失败、运行异常或响应体超限 |
 | `50401` | 504 | 超时 | ctx 截止时间到 |
 
 新增业务码的规则：
@@ -115,7 +116,7 @@
 | `page_size` | 20 | 200 | 非法值（含非数字）归默认，超上限截断 |
 | `keyword` | 空 | — | 各资源自行解释是否使用；用到的资源一律按**字面包含**匹配，`%` 与 `_` 不作通配符 |
 
-响应（`dto.PageResult[T]`，前端 `types/index.ts` 的 `PageResult<T>`）：
+响应（`dto.PageResult[T]`，前端生成类型里的 `PageResultNoteItem`）：
 
 ```json
 { "list": [], "total": 0, "page": 1, "page_size": 20 }
@@ -145,7 +146,7 @@
 |---|---|---|
 | 响应体形状、状态码折叠 | 成功：`apps/server/internal/server/humaframe/humaframe.go`（Envelope + transformer）；失败：同包 `InstallErrorMapping` 与 `apps/server/internal/pkg/response/response.go` | `apps/web/src/api/client.ts` |
 | 业务码表 | `apps/server/internal/pkg/errs/errs.go` | `apps/web/src/api/client.ts`（`ApiError.code`） |
-| 分页参数与形状 | `apps/server/internal/dto/common.go` | `src/types/index.ts` + `src/constants/index.ts` |
+| 分页参数与形状 | `apps/server/internal/dto/common.go` | `src/api/schema.d.ts`（生成物）+ `src/constants/index.ts` |
 | 接口前缀、令牌键 | `apps/server/internal/server/router.go` | `src/constants/index.ts` |
 | 鉴权头 | `apps/server/internal/server/middleware/auth.go` | `apps/web/src/api/client.ts` |
 
@@ -156,10 +157,11 @@
 1. **先改本文档**：形状、码表、字段名先在这里定稿，评审时只看这一份。
 2. **再改后端**：`dto` / `errs` / `response`；`internal/dto` 或 `internal/pkg/errs` 的改动
    一律视为契约变更，走本节流程。
-3. **同一个提交里改前端**：`src/types/index.ts` 与对应 `src/api/xxx.ts`。
+3. **同一个提交里改前端**：先跑 `task types:sync` 刷新 `src/api/schema.d.ts`（生成物，
+   前端不手写响应形状），再改对应的 `src/api/xxx.ts`。
 4. **同步两端规范里的摘要**：`apps/server/AGENTS.md` 第 1 节、`apps/web/AGENTS.md` 第 2 节。
    摘要与外链无关，是各自文件里的内联副本，**必须手动跟上**——没有测试抓得到它。
-5. **自检**：`task lint`（`go vet` + `staticcheck` + 前端 `tsc`）。`types` 与 `dto` 对不上会在这里暴露；
+5. **自检**：`task lint`（`go vet` + `staticcheck` + 前端 `tsc`）。`schema.d.ts` 与 `dto` 对不上会在这里暴露；
    码表行数快速核对：`grep -c '^| `[0-9]' docs/contracts/api.md apps/*/AGENTS.md`，三个数字应当相等。
 6. **只在必要时扩展**：不要为「以后可能要用」预留字段，字段一旦上线就不能改名。
 
