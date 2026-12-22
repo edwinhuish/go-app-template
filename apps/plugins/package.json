@@ -17,7 +17,7 @@
     "build": "node bin/plugin-cli.mjs build",
     "types": "node bin/plugin-cli.mjs types",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/",
+    "test": "node --test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
