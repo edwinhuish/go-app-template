@@ -31,9 +31,7 @@ vars:
   #   2. git describe --tags --dirty：有 tag 时得到 v1.2.0 / v1.2.0-3-gabc1234 / 带 -dirty。
   #      这是首选来源：tag 之后的每一次提交、每一处未提交改动都会如实反映在版本号上，
   #      不会像读固定文本那样把「开发中的代码」谎报成发布版。
-  #   3. 仓库根的 VERSION.txt：无 .git（单独拷出去构建、打镜像的上下文）时 `git describe`
-  #      会失败，退到这份快照；release 脚本写它时同时打 tag，两者在发布点是同一个提交。
-  #   4. 都没有：dev，让产物自证「不是发布产物」。
+  #   3. 都没有：dev，让产物自证「不是发布产物」。
   # 缺失即降级：任何一步拿不到都不让 build 失败。
   #
   # 刻意不叫 VERSION：任务级变量会向上传给调用它的父 Taskfile，
@@ -43,8 +41,6 @@ vars:
       if [ -n "${APP_VERSION:-}" ]; then
         printf '%s' "$APP_VERSION"
       elif v="$(git describe --tags --dirty 2>/dev/null)"; then
-        printf '%s' "$v"
-      elif v="$(tr -d '[:space:]' < ../../VERSION.txt 2>/dev/null)" && [ -n "$v" ]; then
         printf '%s' "$v"
       else
         echo dev

@@ -22,7 +22,6 @@
 │       └── plugins.md     插件协议正本（宿主 ↔ 插件）
 ├── scripts/               全局入口（task-entry.sh、dev-all.sh）与发版、发布流水线的脚本
 ├── Taskfile.yml           命令总入口：includes 提供 <子项目>:<命令>，8 个全局命令转调脚本
-└── VERSION.txt            版本号快照（构建以 git tag 为准，无 .git 时兜底）
 ```
 
 前后端各自有独立的 `Taskfile.yml`；根目录有两套入口，按**任务名**区分：单端是
@@ -41,7 +40,7 @@
 `apps/` 下每个子项目都是**独立工程**，不是总框架的模块：
 
 ```
-总框架（Taskfile.yml、scripts/、.github/workflows/、docs/、VERSION.txt、.gitignore）
+总框架（Taskfile.yml、scripts/、.github/workflows/、docs/、.gitignore）
    │  允许：框架读取 / 调用 / 引用 apps
    │  禁止：apps 反向读取框架的代码、模块、配置
    ▼
@@ -52,7 +51,7 @@ apps/server        apps/web         apps/plugins
 | 方向 | 允许 | 例子 |
 |---|---|---|
 | 框架 → apps | 是 | 根 `Taskfile.yml` 的 `includes` 把 `<子项目>:<命令>` 交给那一端；全局命令经 `scripts/task-entry.sh` 调子项目的同名任务；`scripts/release.sh` 写 `apps/web/package.json` 版本号；文档链接到 `apps/` 内文件 |
-| apps → 框架 | 否 | 子项目 import 根目录实现；缺了根 `VERSION.txt` / 根变量就构建失败 |
+| apps → 框架 | 否 | 子项目 import 根目录实现；缺了根变量就构建失败 |
 | apps A → apps B | 否 | 前端 import 后端代码；后端读前端 `package.json`；共用一份「两边都能用」的源码目录 |
 
 跨端唯一的合法通道是 HTTP + 契约：前后端之间是 [`contracts/api.md`](contracts/api.md)，

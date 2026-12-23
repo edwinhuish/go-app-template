@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 发版脚本：问版本号 -> 同步 VERSION.txt 与前端 package.json -> 提交并打 tag -> 问是否推送。
+# 发版脚本：问版本号 -> 同步前端 package.json -> 提交并打 tag -> 问是否推送。
 #
 # 由 `task release` 调用，参数通过环境变量传入：
 #   VERSION   指定版本号（空 = 交互询问，回车取当前版本 +1 patch）
@@ -21,7 +21,6 @@ REMOTE="${REMOTE:-origin}"
 PUSH="${PUSH:-ask}"
 DRY_RUN="${DRY_RUN:-false}"
 
-VERSION_FILE="$ROOT/VERSION.txt"
 PKG_FILE="$ROOT/apps/web/package.json"
 
 die() {
@@ -45,7 +44,8 @@ if ! git symbolic-ref -q HEAD >/dev/null; then
   die "当前处于 detached HEAD，先切回一个分支"
 fi
 
-CURRENT="$(tr -d '[:space:]' <"$VERSION_FILE" 2>/dev/null || echo "0.0.0")"
+# 当前版本取最新 tag：版本号的正本只有 git tag，不再另存一份文本快照。
+CURRENT="$(git describe --tags --abbrev=0 2>/dev/null || echo "0.0.0")"
 info "当前版本：$CURRENT"
 
 if git remote get-url "$REMOTE" >/dev/null 2>&1; then
@@ -84,16 +84,14 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
 fi
 
 if [ "$DRY_RUN" = "true" ]; then
-  printf '\n[dry-run] 将写入 %s 与 %s，提交并打 tag %s，%s\n' \
-    "$VERSION_FILE" "$PKG_FILE" "$TAG" \
+  printf '\n[dry-run] 将写入 %s，提交并打 tag %s，%s\n' \
+    "$PKG_FILE" "$TAG" \
     "$([ "$PUSH" = "false" ] && echo "不推送" || echo "视确认结果推送")"
   exit 0
 fi
 
 # ---- 同步版本号 ----
 step "同步版本号"
-
-printf '%s\n' "$VERSION" >"$VERSION_FILE"
 
 # 只替换 package.json 里第一个 "version" 字段（它就在文件顶部）。
 if [ -f "$PKG_FILE" ]; then
@@ -105,10 +103,10 @@ fi
 # ---- 提交 + tag ----
 step "提交并打 tag"
 
-if git diff --quiet -- "$VERSION_FILE" "$PKG_FILE"; then
+if git diff --quiet -- "$PKG_FILE"; then
   info "版本号已是 $VERSION，跳过提交，只打 tag"
 else
-  git add "$VERSION_FILE" "$PKG_FILE"
+  git add "$PKG_FILE"
   git commit -m "chore(release): $TAG"
   info "已提交 chore(release): $TAG"
 fi

@@ -78,7 +78,7 @@
 所以依赖方向只有一个：
 
 ```
-总框架（根 Taskfile.yml、scripts/、.github/workflows/、docs/、VERSION.txt、.gitignore）
+总框架（根 Taskfile.yml、scripts/、.github/workflows/、docs/、.gitignore）
    │  只允许这一向：框架读取 / 调用 / 引用 apps
    ▼
 apps/<端>   ──✗──>  apps 下的其他子项目
@@ -104,16 +104,10 @@ apps/<端>   ──✗──>  apps 下的其他子项目
 
 唯一判据：**把这个目录单独拷到别处，`install` 与 `build` 必须还能跑通**（降级可以，报错不行）。
 
-已知的软读取（唯一登记处；新增一条必须同时满足「缺失即降级」并写进这张表）：
-
-| 位置 | 读什么 | 缺失时的行为 | 为什么允许 |
-|---|---|---|---|
-| `apps/server/Taskfile.yml` | `../../VERSION.txt` | 退化 `dev`，构建照常 | 版本号首选来源是 `git describe --tags --dirty`；`VERSION.txt` 只是无 `.git` 时的兜底快照，缺失即降级，不参与编译逻辑 |
-
 自检（在仓库根执行，CI 的 `docs` job 里也跑这两条，失败即红）：
 
 ```bash
-# 代码与配置：预期只命中上面登记的那一行
+# 代码与配置：预期无输出（子项目不出现任何逃出本目录的相对路径）
 grep -rn --exclude-dir=node_modules --exclude-dir=dist '\.\./\.\.' apps/ \
   --include='*.go' --include='*.ts' --include='*.tsx' --include='*.yml' --include='*.yaml' --include='*.json'
 
