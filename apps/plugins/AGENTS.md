@@ -147,6 +147,23 @@ task test                # node --test
 task clean               # 删 dist/
 ```
 
+pnpm 的运行时锁目录指到本目录的 `.cache/runtime`（`XDG_RUNTIME_DIR`）：pnpm 给「包管理器
+引擎 store」加锁时，锁目录放在 `$XDG_RUNTIME_DIR`（桌面环境默认 `/run/user/<uid>`），
+那是工作区之外的目录——AI 编码环境（DSH 之类）的文件沙箱里只读，pnpm 会直接失败
+（`Failed to open the store operation lock ... Read-only file system`）。
+`.cache/` 不入库，删掉不影响构建。要换位置：`task plugins:lint RUNTIME_DIR=/path/to/dir`。
+锁目录在**运行时目录**里、不在 store 里，所以部署侧授权了引擎 store 也解决不了它——
+这个重定向要留着。
+
+pnpm 的**引擎 store**（`~/.local/share/pnpm/package-manager-store`，物化 `packageManager`
+指定版本的 pnpm 本体）留在默认位置，由部署侧在文件沙箱里一次性授权可写：
+它也是工作区之外的目录，沙箱里写不了会得到同样的 "read-only file system"，
+而它会被执行（pnpm 本体），所以授权等级与 go 的编译缓存同级。
+
+pnpm 的**依赖 store**（`~/.local/share/pnpm/store/v11`）不授权：那里放的是依赖源码，
+可写等于允许改写依赖。代价是沙箱里 pnpm 无法从它硬链接到本工程，会退到仓库根的
+`.pnpm-store/`（已 gitignore），即每个工程各存一份依赖。
+
 改动后的连带检查：
 
 - 动了插件协议（挂载路径 / 响应形状 / 错误码）→ 同步宿主侧的实现与协议正本；

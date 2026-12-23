@@ -9,6 +9,25 @@ version: '3'
 
 vars:
   PNPM: '{{.PNPM | default "pnpm"}}'
+  # pnpm 运行时的落点：默认在本目录的 .cache/ 下，可整体覆盖。
+  #
+  # 为什么必须挪进工作区：AI 编码环境（DSH 之类）里 bash 跑在文件沙箱中，
+  # **工作区之外只读**。pnpm 给「包管理器引擎 store」加锁时，锁目录放在
+  # $XDG_RUNTIME_DIR（桌面环境默认 /run/user/<uid>），那是工作区之外的目录，
+  # 写它会得到 "Failed to open the store operation lock ... Read-only file system"，
+  # pnpm 直接失败退出。把 runtime dir 指到本目录下，pnpm 的任务就能零授权跑完。
+  # 锁目录在运行时目录里、不在 store 里——部署侧授权了引擎 store 也解决不了它。
+  #
+  # 变量名刻意不叫 XDG_RUNTIME_DIR：Task 的变量取不到时会回落到宿主环境变量，
+  # 同名会把桌面环境那个 /run/user/<uid> 捡回来——那正是要躲开的值。
+  # 要换位置：task plugins:lint RUNTIME_DIR=/path/to/dir
+  RUNTIME_DIR: '{{.RUNTIME_DIR | default (printf "%s" .TASKFILE_DIR)}}'
+  # pnpm 命令的前缀：把运行时锁目录塞进命令的环境里。
+  #
+  # 为什么用「命令前缀」而不是 Task 的 env 段：Task 的 env **不覆盖已经存在的
+  # 环境变量**（宿主环境里已有的值优先），而 XDG_RUNTIME_DIR 在桌面环境里
+  # 总是被设成 /run/user/<uid>——那正是要躲开的值。命令前缀是 shell 的赋值，一定赢。
+  PNPM_CMD: 'XDG_RUNTIME_DIR={{.RUNTIME_DIR}}/.cache/runtime {{.PNPM}}'
 
 tasks:
   # 不带任务名时落到这里，等价于 `task help`。
@@ -44,9 +63,9 @@ tasks:
             fi
           done
           if [ "$ci" = true ]; then
-            {{.PNPM}} install --frozen-lockfile
+            {{.PNPM_CMD}} install --frozen-lockfile
           else
-            {{.PNPM}} install
+            {{.PNPM_CMD}} install
           fi
         silent: true
 
@@ -85,17 +104,17 @@ tasks:
   lint:
     desc: 类型检查（tsc --noEmit；本工程没有 eslint，tsc 这一步就是主要防线）
     cmds:
-      - '{{.PNPM}} run typecheck'
+      - '{{.PNPM_CMD}} run typecheck'
 
   fmt:
     desc: 格式化代码（prettier）
     cmds:
-      - '{{.PNPM}} run format'
+      - '{{.PNPM_CMD}} run format'
 
   test:
     desc: 运行插件侧测试（node --test）
     cmds:
-      - '{{.PNPM}} run test'
+      - '{{.PNPM_CMD}} run test'
 
   clean:
     # 只删构建产物，不动 node_modules——重装要走 install，避免误删后还要联网。

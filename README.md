@@ -145,6 +145,9 @@ rm -f apps/server/data/cache.snapshot   # 登录态与限流计数的落盘快�
 [`docs/contracts/plugins.md`](docs/contracts/plugins.md)；端级文档各留一份必要摘要，
 改契约时三处一起改。
 
+各端目录下的 `.cache/` 是 pnpm 的运行时锁目录，不是源码，不入库，
+见下面「命令」一节末尾的说明。
+
 ## 存储：默认零依赖
 
 开发默认 **SQLite + 内存缓存**，不装任何数据库就能跑：
@@ -241,6 +244,38 @@ task -d apps/server run
 | `task types:sync` | 同步两条类型链路：① 后端 OpenAPI 文档 → 前端 `src/api/schema.d.ts`；② 后端能力目录 → 插件侧 `.d.ts`。前端不再手写接口类型，两端不会漂移 |
 
 `task dev` 仍然是**逐个派发**（第一个长驻端占住终端），没有改成并行——脚本兼容性不变。
+
+### 工具链的缓存与文件沙箱
+
+| 工具 | 落在哪 | 性质 | 谁来写 |
+|---|---|---|---|
+| go 编译缓存 | `~/.cache/go-build` | 纯派生缓存：删掉只会重编 | 部署侧授权 |
+| staticcheck 分析缓存 | `~/.cache/staticcheck` | 同上 | 部署侧授权 |
+| pnpm 引擎 store | `~/.local/share/pnpm/package-manager-store` | 物化 `packageManager` 指定版本的 pnpm 本体（这份本体会被执行） | 部署侧授权 |
+| pnpm 依赖 store | `~/.local/share/pnpm/store/v11` | **依赖源码**：可写等于允许改写依赖 | 不授权（见下） |
+| pnpm 运行时锁目录 | `apps/<端>/.cache/runtime`（各端 `Taskfile.yml` 里配） | **不是**纯缓存：`$XDG_RUNTIME_DIR` 里还有会话总线等运行时文件 | 改路径解决 |
+
+AI 编码环境（DSH 之类）里 bash 跑在**文件沙箱**中，工作区之外只读。上表里的目录若写不了，
+会得到 `read-only file system`；沙箱把这判成「拒绝」而不是普通失败，于是每跑一次 `task lint`
+都得向用户申请一次提权。两种解法，按「是不是纯派生缓存」分开处理：
+
+- **随时可以重新生成的目录**（go 编译缓存、staticcheck 缓存、pnpm 引擎 store）：由部署侧
+  一次性授权可写，仓库不动。注意后两者里装的是**会被执行的东西**——go 的编译产物会被
+  链接进二进制，pnpm 的引擎 store 装的是 `packageManager` 指定版本的 pnpm 本体；
+  它们的写权限与「可执行代码」同级，不是「只有分析结果」。staticcheck 的缓存最轻，
+  篡改它只会让检查静默漏报。
+- **不是纯缓存的目录**（pnpm 的运行时目录）：改路径解决，不授权。桌面环境的
+  `$XDG_RUNTIME_DIR`（`/run/user/<uid>`）里有 D-Bus 会话总线、GNOME session-leader FIFO
+  等运行时文件，授权它等于把桌面会话的控制权一并交出去；而 pnpm 只需要其中一个锁目录，
+  把 `XDG_RUNTIME_DIR` 指到本端 `.cache/runtime` 就够了（`.cache/` 已 gitignore）。
+  注意 pnpm 的**锁目录在运行时目录里、不在 store 里**：部署侧授权了引擎 store 也解决不了它，
+  这个重定向要留着。
+
+依赖缓存（`~/go/pkg/mod`、pnpm 的依赖 store `~/.local/share/pnpm/store/v11`）不在授权范围内：
+那里放的是**依赖源码**，可写等于允许改写依赖、静默改变构建结果。代价有两个：go 侧是
+「下载新模块」（装依赖、升级 staticcheck 版本）那一步仍要写工作区之外——一次性的显式动作；
+pnpm 侧是沙箱里无法从全局 store 硬链接到工程，pnpm 会退到仓库根的 `.pnpm-store/`
+（已 gitignore），代价是每个工程各存一份依赖、占磁盘。
 
 ### 参数：`--` 之后原样往下传
 

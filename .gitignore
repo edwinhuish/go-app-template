@@ -14,6 +14,11 @@ yarn.lock
 # pnpm 的内容寻址 store：装依赖时落在仓库根下，是缓存不是源码
 .pnpm-store/
 
+# 工具链缓存：各端 Taskfile 把 pnpm 的运行时锁目录指到本端目录下的 .cache/runtime。
+# 落在工作区之内是刻意的——AI 编码环境的文件沙箱里工作区之外只读，
+# 写 /run/user 会被判成沙箱拒绝，检查命令就得向用户申请提权。
+.cache/
+
 # local database files
 data/
 *.db

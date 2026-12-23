@@ -11,6 +11,25 @@ version: '3'
 # 统一入口发现某个子项目没定义 fmt 时会跳过它，不会因此报错。
 vars:
   PNPM: '{{.PNPM | default "pnpm"}}'
+  # pnpm 运行时的落点：默认在本目录的 .cache/ 下，可整体覆盖。
+  #
+  # 为什么必须挪进工作区：AI 编码环境（DSH 之类）里 bash 跑在文件沙箱中，
+  # **工作区之外只读**。pnpm 给「包管理器引擎 store」加锁时，锁目录放在
+  # $XDG_RUNTIME_DIR（桌面环境默认 /run/user/<uid>），那是工作区之外的目录，
+  # 写它会得到 "Failed to open the store operation lock ... Read-only file system"，
+  # pnpm 直接失败退出。把 runtime dir 指到本目录下，pnpm 的任务就能零授权跑完。
+  # 锁目录在运行时目录里、不在 store 里——部署侧授权了引擎 store 也解决不了它。
+  #
+  # 变量名刻意不叫 XDG_RUNTIME_DIR：Task 的变量取不到时会回落到宿主环境变量，
+  # 同名会把桌面环境那个 /run/user/<uid> 捡回来——那正是要躲开的值。
+  # 要换位置：task web:lint RUNTIME_DIR=/path/to/dir
+  RUNTIME_DIR: '{{.RUNTIME_DIR | default (printf "%s" .TASKFILE_DIR)}}'
+  # pnpm 命令的前缀：把运行时锁目录塞进命令的环境里。
+  #
+  # 为什么用「命令前缀」而不是 Task 的 env 段：Task 的 env **不覆盖已经存在的
+  # 环境变量**（宿主环境里已有的值优先），而 XDG_RUNTIME_DIR 在桌面环境里
+  # 总是被设成 /run/user/<uid>——那正是要躲开的值。命令前缀是 shell 的赋值，一定赢。
+  PNPM_CMD: 'XDG_RUNTIME_DIR={{.RUNTIME_DIR}}/.cache/runtime {{.PNPM}}'
 
 tasks:
   # 不带任务名时落到这里，等价于 `task help`。
@@ -49,9 +68,9 @@ tasks:
             fi
           done
           if [ "$ci" = true ]; then
-            {{.PNPM}} install --frozen-lockfile
+            {{.PNPM_CMD}} install --frozen-lockfile
           else
-            {{.PNPM}} install
+            {{.PNPM_CMD}} install
           fi
         silent: true
 
@@ -59,24 +78,24 @@ tasks:
     desc: 启动 Vite 开发服务器（:5173，/api 代理到 :8080）
     # 本端 dev 没有开关：根目录转进来的参数（比如后端的 --db=pg）直接忽略，不报错。
     cmds:
-      - '{{.PNPM}} run dev'
+      - '{{.PNPM_CMD}} run dev'
 
   build:
     desc: 类型检查并打包
     cmds:
-      - '{{.PNPM}} run build'
+      - '{{.PNPM_CMD}} run build'
 
   lint:
     # 只检查不改写：tsc --noEmit 不落盘。格式由 task fmt 负责，
     # 检查与改写混在一个命令里时，CI 跑一次就把代码改掉了。
     desc: 类型检查（tsc --noEmit，只检查不改写）
     cmds:
-      - '{{.PNPM}} run lint'
+      - '{{.PNPM_CMD}} run lint'
 
   fmt:
     desc: 格式化代码（prettier --write）
     cmds:
-      - '{{.PNPM}} run fmt'
+      - '{{.PNPM_CMD}} run fmt'
 
   types:sync:
     # 由后端的 OpenAPI 文档生成 src/api/schema.d.ts。
@@ -98,7 +117,7 @@ tasks:
     desc: 预览打包结果
     deps: [build]
     cmds:
-      - '{{.PNPM}} run preview'
+      - '{{.PNPM_CMD}} run preview'
 
   clean:
     # 只删构建产物，不动 node_modules——重装要走 install，避免误删后还要联网。
